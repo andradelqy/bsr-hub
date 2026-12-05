@@ -2,27 +2,24 @@ name: BSR Hub Quality Checks
 
 on:
   pull_request:
-    branches:
-      - develop
-      - main
+    branches: [develop, main]
   push:
-    branches:
-      - develop
-      - main
+    branches: [develop, main]
   workflow_dispatch:
 
-# O workflow de CI precisa apenas ler o código. Não conceder segredos de produção.
 permissions:
   contents: read
 
 jobs:
-  tests:
-    name: Automated tests
+  quality:
+    name: Tests, native bridge and clean installer
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
-      - name: Checkout
+      - name: Checkout source and submodules
         uses: actions/checkout@v7
+        with:
+          submodules: recursive
 
       - name: Configure Node.js
         uses: actions/setup-node@v7
@@ -33,41 +30,120 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
 
+      - name: Audit runtime dependencies
+        run: npm audit --omit=dev --audit-level=low
+
+      - name: Report build-toolchain advisories
+        shell: pwsh
+        run: |
+          npm audit --audit-level=critical
+          if ($LASTEXITCODE -ne 0) { throw 'Critical dependency advisory detected.' }
+
+      - name: Prepare isolated client configuration
+        shell: pwsh
+        run: |
+          @'
+          window.APP_ID = 'ci-test-app';
+          window.CLIENT_KEY = 'ci-test-client-key';
+          window.JAVASCRIPT_KEY = 'ci-test-javascript-key';
+          window.BASE_URL = 'https://parseapi.back4app.com';
+          '@ | Set-Content -Path site/config.js -Encoding utf8
+          node scripts/validate-client-config.cjs
+
+      - name: Compile AcTools native bridge
+        run: npm run build:actools
+
       - name: Security and Steam callback tests
         run: npm run test:security
 
-      - name: Ratings and race processing tests
+      - name: Ratings and publication recovery tests
         run: npm run test:ratings
 
       - name: Content manager tests
         run: npm run test:content
 
-      - name: Stewarding report tests (when available)
-        shell: pwsh
-        run: |
-          $scripts = (Get-Content package.json -Raw | ConvertFrom-Json).scripts
-          if ($scripts.'test:stewarding') {
-            npm run test:stewarding
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } else {
-            Write-Host 'Skipped: test:stewarding is not defined in this revision.'
-          }
+      - name: Notification delivery tests
+        run: npm run test:notifications
 
-      - name: Telemetry tests (when available)
-        shell: pwsh
-        run: |
-          $scripts = (Get-Content package.json -Raw | ConvertFrom-Json).scripts
-          if ($scripts.'test:telemetry') {
-            npm run test:telemetry
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } else {
-            Write-Host 'Skipped: test:telemetry is not defined in this revision.'
-          }
+      - name: Shared setup library tests
+        run: npm run test:setups
+
+      - name: Christmas theme and original design backup tests
+        run: npm run test:theme
+
+      - name: AssettoHosting live map projection tests
+        run: npm run test:live-map
+
+      - name: Release readiness checks
+        run: npm run test:release-readiness
+
+      - name: Stewarding tests
+        run: npm run test:stewarding
+
+      - name: Native bridge IPC tests
+        run: npm run test:actools
+
+      - name: Telemetry engine and uploader tests
+        run: npm run test:telemetry
+
+      - name: Electron launcher smoke tests
+        run: npm run test:launcher
+
+      - name: Electron UI tests
+        run: npm run test:ratings-ui
 
       - name: JavaScript syntax checks
         shell: pwsh
         run: |
-          node --check site/api.js
-          node --check cloud/main.js
-          node --check site/app/app.js
-          node --check site/app/views.js
+          $files = @(
+            'launcher/main.js',
+            'launcher/preload.js',
+            'launcher/notification-center.js',
+            'launcher/content-manager.js',
+            'launcher/setup-sharing.js',
+            'launcher/actools-bridge.js',
+            'launcher/telemetry/uploader.js',
+            'site/api.js',
+            'cloud/main.js',
+            'site/app/core.js',
+            'site/app/components.js',
+            'site/app/app.js',
+            'site/app/views.js',
+            'site/app/setups.js',
+            'site/app/live-map.js',
+            'tests/live-map.cjs',
+            'tests/setup-sharing.cjs',
+            'tests/christmas-theme.cjs',
+            'tests/notification-center.cjs',
+            'scripts/verify-release-signing.cjs'
+          )
+          foreach ($file in $files) {
+            node --check $file
+            if ($LASTEXITCODE -ne 0) { throw "Syntax error: $file" }
+          }
+
+      - name: Build web bundle
+        run: npm run build:web
+
+      - name: Verify public web pages are included
+        shell: pwsh
+        run: |
+          foreach ($file in @('index.html','login.html','steam_callback.html','privacidade.html','suporte.html','_headers')) {
+            if (-not (Test-Path (Join-Path 'web-dist' $file))) { throw "Arquivo web ausente: $file" }
+          }
+
+      - name: Build unsigned CI installer for clean-install smoke test
+        run: npm run build:win
+
+      - name: Install and verify clean CI installer
+        run: npm run test:installer -- dist/desktop/BSR-Racing-Hub-Setup-1.6.30.exe
+
+      - name: Upload CI installer for inspection
+        uses: actions/upload-artifact@v7
+        with:
+          name: bsr-hub-ci-installer
+          path: |
+            dist/desktop/BSR-Racing-Hub-Setup-1.6.30.exe
+            dist/desktop/latest.yml
+          if-no-files-found: error
+          retention-days: 7

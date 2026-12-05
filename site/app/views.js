@@ -3,6 +3,7 @@
   const B = window.BSR;
   const C = window.BSRComponents;
   function setView(html) {
+    window.BSRLiveMap?.stop();
     const view = document.getElementById('view');
     view.innerHTML = html;
     if (document.documentElement.classList.contains('app-ready')) C.revealView(view);
@@ -97,11 +98,21 @@
     setView(`<section class="launcher-home" aria-label="Central do piloto">
       <div class="launcher-art" style="--hero-image:url('${B.escape(image)}')"></div>
       <div class="hero-session"><span class="session-light"></span><div><b>${next ? 'PRÓXIMA SESSÃO' : 'BRASIL SIM RACING'}</b><small>${next ? B.escape(next.dateLabel + ' · ' + next.timeLabel) : 'AUTOMOBILISMO VIRTUAL'}</small></div><span class="session-symbol">↗</span></div>
-      <div class="launcher-intro">
-        <div class="hero-kicker"><p class="overline">${next ? B.escape(next.category) : 'SEU LUGAR NO GRID'}</p>${next ? `<time datetime="${B.escape(next.dateObject?.toISOString?.() || '')}"><span>${B.escape(next.dateLabel)}</span><i></i><span>${B.escape(next.timeLabel)}</span></time>` : ''}</div>
-        <h2 class="launcher-title">${next ? B.escape(next.title) : 'BRASIL<span class="title-mini">SIM</span><br>RACING'}</h2>
-        <p class="launcher-description">${next ? B.escape(next.track + ' · ' + next.durationLabel) : 'A competição começa com você.'}</p>
-        <div class="hero-action-row">${next ? `<button class="play-button" data-race-id="${B.escape(next.id)}"><span>▶</span> ABRIR SESSÃO</button>` : '<a class="play-button" href="#/races"><span>▶</span> EXPLORAR CORRIDAS</a>'}<a class="hero-secondary" href="#/championships">Campeonatos <span>↗</span></a></div>
+      <div class="launcher-hero-row">
+        <div class="launcher-intro">
+          <div class="hero-kicker"><p class="overline">${next ? B.escape(next.category) : 'SEU LUGAR NO GRID'}</p>${next ? `<time datetime="${B.escape(next.dateObject?.toISOString?.() || '')}"><span>${B.escape(next.dateLabel)}</span><i></i><span>${B.escape(next.timeLabel)}</span></time>` : ''}</div>
+          <h2 class="launcher-title">${next ? B.escape(next.title) : 'BRASIL<span class="title-mini">SIM</span><br>RACING'}</h2>
+          <p class="launcher-description">${next ? B.escape(next.track + ' · ' + next.durationLabel) : 'A competição começa com você.'}</p>
+          <div class="hero-action-row">${next ? `<button class="play-button" data-race-id="${B.escape(next.id)}"><span>▶</span> ABRIR SESSÃO</button>` : '<a class="play-button" href="#/races"><span>▶</span> EXPLORAR CORRIDAS</a>'}<a class="hero-secondary" href="#/championships">Campeonatos <span>↗</span></a></div>
+        </div>
+        <aside class="bsr-live-track" id="bsrLiveTrackMap" aria-label="Live timing do servidor BSR 1">
+          <div class="bsr-live-track-head">
+            <span class="bsr-live-state" data-live-state="connecting">CONECTANDO</span>
+            <div><b data-live-server>LIVE TIMING · BSR 1</b><small data-live-track>Aguardando dados do servidor</small></div>
+          </div>
+          <div class="bsr-live-map-mount" data-live-map></div>
+          <div class="bsr-live-track-foot"><span class="bsr-live-count" data-live-count>— CARROS</span><small class="bsr-live-status" data-live-status aria-live="polite">Conectando ao servidor…</small></div>
+        </aside>
       </div>
       <div class="launcher-widgets">
         <section class="launcher-widget"><h3>ATIVIDADE DA SEMANA</h3><div class="widget-body activity-body"><div class="activity-identity">${driver ? `<img src="${B.escape(B.avatar(driver))}" alt="">` : '<span class="activity-icon">⚑</span>'}<strong>${driver ? weekTotal : '—'}</strong><small>${driver ? 'corridas' : 'Conecte-se'}</small></div><div class="week-chart" role="img" aria-label="${driver ? weekTotal + ' corridas nos últimos sete dias' : 'Conecte sua conta para ver a atividade'}">${days.map(day => `<div title="${B.formatDate(day.date)}: ${day.count} corridas"><div class="bar-track"><i style="--bar:${day.count / highest * 100}%" class="${day.count ? 'has-value' : ''}"></i></div><small>${day.date.toLocaleDateString('pt-BR',{weekday:'short'}).slice(0,1).toUpperCase()}</small></div>`).join('')}</div></div><a class="widget-link" href="${driver ? '#/career' : 'login.html'}">${driver ? 'VER ATIVIDADE' : 'CONECTAR STEAM'} <span>↗</span></a></section>
@@ -111,6 +122,7 @@
     </section>`);
     bindRaceOpen();
     bindChampOpen();
+    window.BSRLiveMap?.start();
   }
 
   function races() {
@@ -644,12 +656,84 @@
     });
   }
 
-  function settings() {
+  function notifications() {
+    let filter = 'all';
+    const render = () => {
+      const unread = B.state.notifications.filter(item => !item.read).length;
+      const items = B.state.notifications.filter(item => filter === 'all' || (filter === 'unread' ? !item.read : item.read));
+      const typeNames = { races:'Corrida', championships:'Campeonato', registrations:'Inscrição', updates:'Launcher', content:'Conteúdo' };
+      setView(`${C.sectionHead('CENTRAL DO PILOTO','Notificações',`<button class="button" id="markAllNotificationsRead" type="button" ${unread ? '' : 'disabled'}>Marcar todas como lidas</button>`,'Avisos importantes da organização e deste dispositivo, mesmo quando o launcher fica na bandeja.') }
+        <div class="notification-toolbar"><div class="notification-filters"><button type="button" data-notification-filter="all" class="${filter==='all'?'active':''}">Todas <b>${B.state.notifications.length}</b></button><button type="button" data-notification-filter="unread" class="${filter==='unread'?'active':''}">Não lidas <b>${unread}</b></button><button type="button" data-notification-filter="read" class="${filter==='read'?'active':''}">Lidas</button></div><a href="#/settings" class="text-link">Preferências de avisos</a></div>
+        <div class="notification-list" id="notificationList">${items.length ? items.map(item => {
+          const date = new Date(item.createdAt || item.timestamp?.iso || item.timestamp || Date.now());
+          const category = typeNames[item.type] || 'BSR Hub';
+          const actionUrl = /^#\//.test(String(item.actionUrl || '')) ? item.actionUrl : '#/notifications';
+          return `<article class="notification-card ${item.read?'is-read':'is-unread'}" data-notification-id="${B.escape(item.objectId || item.id)}"><span class="notification-type">${B.escape(category)}</span><div class="notification-card-main"><div class="notification-card-title"><b>${B.escape(item.title || 'BSR Hub')}</b><time>${B.escape(Number.isNaN(date.getTime())?'':date.toLocaleString('pt-BR'))}</time></div><p>${B.escape(item.message || '')}</p><div class="notification-card-actions"><a href="${B.escape(actionUrl)}" data-notification-open="${B.escape(item.objectId || item.id)}">Abrir <span aria-hidden="true">→</span></a>${item.read ? '<span class="notification-read-label">Lida</span>' : `<button type="button" data-notification-read="${B.escape(item.objectId || item.id)}">Marcar como lida</button>`}</div></div><i class="notification-unread-dot" aria-hidden="true"></i></article>`;
+        }).join('') : C.empty(filter==='unread'?'Nenhum aviso pendente':'Sua caixa está em dia',filter==='unread'?'Você já visualizou todas as notificações.':'Novas corridas, campeonatos e confirmações aparecerão aqui.')}</div>`);
+      document.querySelectorAll('[data-notification-filter]').forEach(button => button.addEventListener('click', () => { filter=button.dataset.notificationFilter; render(); }));
+      document.querySelectorAll('[data-notification-read]').forEach(button => button.addEventListener('click', async () => {
+        const item = B.state.notifications.find(entry => String(entry.objectId || entry.id) === button.dataset.notificationRead);
+        if (!item) return;
+        try { await B.markNotificationsRead([button.dataset.notificationRead]); render(); }
+        catch (error) { C.toast('Aviso não atualizado',error.message,'error'); }
+      }));
+      document.querySelectorAll('[data-notification-open]').forEach(link => link.addEventListener('click', async () => {
+        const item = B.state.notifications.find(entry => String(entry.objectId || entry.id) === link.dataset.notificationOpen);
+        if (item && !item.read) await B.markNotificationsRead([link.dataset.notificationOpen]).catch(() => {});
+      }));
+      document.getElementById('markAllNotificationsRead')?.addEventListener('click', async () => {
+        const ids = B.state.notifications.filter(item => !item.read).map(item => String(item.objectId || item.id));
+        try { if (ids.length) await B.markNotificationsRead(ids); render(); }
+        catch (error) { C.toast('Avisos não atualizados',error.message,'error'); }
+      });
+    };
+    render();
+  }
+
+  function renderNotificationPreferences() {
+    const preferences = B.state.notificationPreferences;
+    const rows = [
+      ['enabled','Notificações do Windows','Permite exibir avisos nativos enquanto o launcher está na bandeja.'],
+      ['races','Novas corridas','Quando uma corrida for publicada pela organização.'],
+      ['championships','Novos campeonatos','Quando uma nova temporada for publicada.'],
+      ['registrations','Inscrições confirmadas','Confirmação de inscrição vinculada à sua conta Steam.'],
+      ['updates','Atualizações do launcher','Nova versão disponível e atualização pronta para instalar.'],
+      ['content','Conteúdo obrigatório desatualizado','Quando um pacote obrigatório já instalado receber uma versão mais recente.'],
+      ['startWithWindows','Iniciar com o Windows','Executa o launcher minimizado na bandeja ao entrar no Windows.']
+    ];
+    const panel = document.createElement('section');
+    panel.className = 'panel notification-preferences-panel';
+    panel.innerHTML = `<div class="section-head"><div><span>AVISOS</span><h2>Preferências de notificações</h2><p>As preferências de categorias acompanham sua conta. A inicialização automática é configurada neste computador.</p></div></div><div class="notification-preference-list">${rows.map(([key,title,description]) => `<label class="notification-preference-row"><span><b>${title}</b><small>${description}</small></span><input type="checkbox" data-notification-preference="${key}" ${preferences[key] ? 'checked' : ''}><i aria-hidden="true"></i></label>`).join('')}</div><p class="notification-preferences-footnote">A central de notificações continua guardando o histórico. Desativar uma categoria impede os avisos nativos daquela categoria; não apaga o histórico.</p>`;
+    document.getElementById('view').appendChild(panel);
+    panel.querySelectorAll('[data-notification-preference]').forEach(input => input.addEventListener('change', async () => {
+      const key = input.dataset.notificationPreference;
+      const previous = { ...B.state.notificationPreferences };
+      const next = { ...previous, [key]:input.checked };
+      input.disabled = true;
+      try {
+        const remote = { ...next };
+        delete remote.startWithWindows;
+        if (window.BSR_API.readSession()) await window.BSR_API.saveNotificationPreferences(remote);
+        await window.electronAPI?.notifications?.setPreferences?.(next);
+        B.state.notificationPreferences = next;
+        B.cache.delete('notification-preferences');
+        C.toast('Preferência salva',key === 'startWithWindows' ? 'A inicialização com o Windows foi atualizada neste computador.' : 'Sua configuração de notificações foi sincronizada.','success');
+      } catch (error) {
+        input.checked = Boolean(previous[key]);
+        C.toast('Preferência não salva',error.message,'error');
+      } finally { input.disabled = false; }
+    }));
+  }
+
+  async function settings() {
+    await B.loadNotificationPreferences();
     const session = window.BSR_API.readSession();
     setView(`${C.sectionHead('APLICATIVO','Sistema e conexões','', 'Diagnóstico local do hub, identidade ativa e acesso centralizado à organização.')}<section class="content-grid"><article class="panel">${C.sectionHead('STATUS','Serviços conectados','')}<div class="history-list"><div class="history-row"><span>BACK4APP</span><div><b>Banco de dados</b><small>${B.state.online ? 'Sincronização operacional' : 'Conexão indisponível'}</small></div><strong class="delta ${B.state.online ? 'positive' : 'negative'}">${B.state.online ? 'ONLINE' : 'OFFLINE'}</strong></div><div class="history-row"><span>STEAM</span><div><b>Identidade do piloto</b><small>${B.state.driver ? B.escape(B.state.driver.name) : 'Nenhuma conta conectada'}</small></div><strong>${B.state.driver ? 'ATIVA' : '—'}</strong></div><div class="history-row"><span>PARSE</span><div><b>Sessão persistente</b><small>${session ? `${B.escape(session.kind || 'usuário')} · válida neste dispositivo` : 'Nenhuma sessão criada'}</small></div><strong>${session ? 'ATIVA' : '—'}</strong></div><div class="history-row"><span>ROLE</span><div><b>Permissão administrativa</b><small>${B.state.isAdmin ? `Validada para ${B.escape(B.state.admin?.username || session?.username || 'admin')}` : 'Acesso comum de piloto'}</small></div><strong class="delta ${B.state.isAdmin ? 'positive' : ''}">${B.state.isAdmin ? 'ADMIN' : '—'}</strong></div></div></article><aside class="panel">${C.sectionHead('ORGANIZAÇÃO','Central administrativa','')}<div class="guest-card"><strong>${B.state.isAdmin ? 'Modo administrativo ativo' : 'Acesso integrado no launcher'}</strong><p>${B.state.isAdmin ? 'Gerencie corridas, conteúdos, servidores, identidades e resultados sem abrir páginas legadas.' : 'Entre com uma conta da role admin. Sua sessão Steam será preservada durante a administração.'}</p><a class="button primary" href="#/admin">${B.state.isAdmin ? 'Abrir central administrativa' : 'Entrar como administrador'}</a></div></aside></section>`);
+    renderNotificationPreferences();
   }
 
   const content = () => window.BSRContent.view();
-  const routes = { dashboard, races, championships, content, standings, career, stewarding, admin, settings, 'race-control': raceControl };
-  window.BSRViews = { routes, dashboard, races, championships, content, standings, career, stewarding, admin, settings, raceControl };
+  const setups = () => window.BSRSetupsPage.render();
+  const routes = { dashboard, races, championships, notifications, content, setups, standings, career, stewarding, admin, settings, 'race-control': raceControl };
+  window.BSRViews = { routes, dashboard, races, championships, notifications, content, setups, standings, career, stewarding, admin, settings, raceControl };
 })();

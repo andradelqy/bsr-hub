@@ -39,15 +39,30 @@ app.whenReady().then(async () => {
     assert.match(await run("document.querySelector('.profile-rating').textContent"), /CONFIABILIDADE 94%/);
     fs.writeFileSync(path.join(output, 'ratings-career-1440.png'), (await window.webContents.capturePage()).toPNG());
 
+    await run(`localStorage.setItem('steamId','76561198000000001'); localStorage.setItem('steamAvatar','https://steamcdn.test/current-user.png'); true`);
+    const avatarIsolation = await run(`({
+      current:BSR.avatar({name:'Minha Conta',steamGUID:'76561198000000001'}),
+      other:BSR.avatar({name:'Outro Piloto',steamGUID:'76561198000000002'}),
+      public:BSR.avatar({name:'Piloto Público'})
+    })`);
+    assert.match(avatarIsolation.current, /current-user\.png/, 'the authenticated driver may use its own session avatar');
+    assert.doesNotMatch(avatarIsolation.other, /current-user\.png/, 'another Steam identity must not inherit the current account avatar');
+    assert.match(avatarIsolation.other, /ui-avatars\.com/, 'a driver without a photo must use an identity-specific placeholder');
+    assert.doesNotMatch(avatarIsolation.public, /current-user\.png/, 'public profiles must never inherit the current account avatar');
+
     await run(`(async()=>{
       const drivers=[
-        {objectId:'d1',name:'Piloto A',licenseClass:'B',irating:2100,safetyRating:3.8,reliability:98,ratingConfidence:72,ratingProvisional:false,primaryDiscipline:'road'},
+        {objectId:'d1',name:'Piloto A',licenseClass:'B',irating:2100,safetyRating:3.8,reliability:98,ratingConfidence:72,ratingProvisional:false,primaryDiscipline:'road',steamAvatar:'https://steamcdn.test/pilot-a.png'},
         {objectId:'d2',name:'Piloto B',licenseClass:'D',irating:1700,safetyRating:4.1,reliability:91,ratingConfidence:20,ratingProvisional:true,primaryDiscipline:'formula'}
       ];
       BSR.loadDrivers=async()=>drivers; BSR.loadStandings=async()=>[]; BSR.state.route='standings'; document.getElementById('app').dataset.route='standings'; await BSRViews.standings();
     })()`);
     await delay(1800);
     assert.equal(await run("document.querySelectorAll('#standingsBody tr').length"), 2);
+    const standingsAvatars = await run("Array.from(document.querySelectorAll('#standingsBody img')).map(image => image.getAttribute('src'))");
+    assert.match(standingsAvatars[0], /pilot-a\.png/, 'the standings row must use that driver’s Steam avatar');
+    assert.doesNotMatch(standingsAvatars[1], /current-user\.png/, 'a second public driver must not reuse the logged-in account photo');
+    assert.match(standingsAvatars[1], /ui-avatars\.com/, 'a public driver without a photo must show its own placeholder');
     assert.equal(await run("document.querySelectorAll('.data-table thead th').length"), 8);
     assert.match(await run("document.querySelector('#standingsBody tr').textContent"), /2\.100/);
     fs.writeFileSync(path.join(output, 'ratings-standings-1440.png'), (await window.webContents.capturePage()).toPNG());

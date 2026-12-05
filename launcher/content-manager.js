@@ -364,6 +364,61 @@ function setIniValue(source, sectionName, keyName, value) {
   return lines.join(newline);
 }
 
+function readIniValue(source, sectionName, keyName) {
+  const lines = String(source || '').replace(/\r\n/g, '\n').split('\n');
+  const section = lines.findIndex(line => line.trim().toLowerCase() === ('[' + sectionName + ']').toLowerCase());
+  if (section < 0) return null;
+  const end = lines.findIndex((line, index) => index > section && /^\s*\[[^\]]+\]\s*$/.test(line));
+  const boundary = end < 0 ? lines.length : end;
+  const escaped = String(keyName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const matcher = new RegExp('^\\s*' + escaped + '\\s*=\\s*(.*?)\\s*$', 'i');
+  for (let index = section + 1; index < boundary; index += 1) {
+    const match = lines[index].match(matcher);
+    if (match) return match[1];
+  }
+  return null;
+}
+
+function removeIniValue(source, sectionName, keyName) {
+  const newline = String(source || '').includes('\r\n') ? '\r\n' : '\n';
+  const lines = String(source || '').replace(/\r\n/g, '\n').split('\n');
+  const section = lines.findIndex(line => line.trim().toLowerCase() === ('[' + sectionName + ']').toLowerCase());
+  if (section < 0) return String(source || '');
+  const end = lines.findIndex((line, index) => index > section && /^\s*\[[^\]]+\]\s*$/.test(line));
+  const boundary = end < 0 ? lines.length : end;
+  const escaped = String(keyName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const matcher = new RegExp('^\\s*' + escaped + '\\s*=.*$', 'i');
+  for (let index = boundary - 1; index > section; index -= 1) {
+    if (matcher.test(lines[index])) lines.splice(index, 1);
+  }
+  const currentEnd = lines.findIndex((line, index) => index > section && /^\s*\[[^\]]+\]\s*$/.test(line));
+  const currentBoundary = currentEnd < 0 ? lines.length : currentEnd;
+  const remaining = lines.slice(section + 1, currentBoundary)
+    .filter(line => line.trim() && !/^\s*[;#]/.test(line));
+  if (!remaining.length) {
+    const removeStart = section > 0 && !lines[section - 1].trim() ? section - 1 : section;
+    lines.splice(removeStart, currentBoundary - removeStart);
+  }
+  return lines.join(newline);
+}
+
+function removeIniSection(source, sectionName) {
+  const newline = String(source || '').includes('\r\n') ? '\r\n' : '\n';
+  const lines = String(source || '').replace(/\r\n/g, '\n').split('\n');
+  const section = lines.findIndex(line => line.trim().toLowerCase() === ('[' + sectionName + ']').toLowerCase());
+  if (section < 0) return String(source || '');
+  const end = lines.findIndex((line, index) => index > section && /^\s*\[[^\]]+\]\s*$/.test(line));
+  lines.splice(section, (end < 0 ? lines.length : end) - section);
+  return lines.join(newline);
+}
+
+function restoreIniValue(current, original, section, key) {
+  const previous = readIniValue(original, section, key);
+  return previous === null
+    ? removeIniValue(current, section, key)
+    : setIniValue(current, section, key, previous);
+}
+
 function updateIniSections(source, sections) {
   let output = String(source || '').replace(/\r\n/g, '\n');
   for (const [section, values] of Object.entries(sections)) {
@@ -492,7 +547,10 @@ class BSRContentManager {
     }
     if (updated === original) return { changed:false, backupPath:null };
     const backupPath = filePath + '.bsr-backup';
-    if (original && !(await exists(backupPath))) await fsp.copyFile(filePath, backupPath);
+    if (!(await exists(backupPath))) {
+      if (original) await fsp.copyFile(filePath, backupPath);
+      else await fsp.writeFile(backupPath, '', 'utf8');
+    }
     await fsp.mkdir(path.dirname(filePath), { recursive:true });
     const temporary = filePath + '.bsr-tmp';
     await fsp.writeFile(temporary, updated, 'utf8');
@@ -580,6 +638,41 @@ class BSRContentManager {
       if (error.code !== 'BSR_ELEVATION_DENIED') error.code = 'BSR_TELEMETRY_SETUP_FAILED';
       throw error;
     }
+  }
+
+  async disableTelemetry() {
+    this.telemetryConsent = false;
+    const configDirectory = path.join(this.app.getPath('documents'), 'Assetto Corsa', 'cfg');
+    const restorations = [
+      { file:'python.ini', values:[['BSR_RACE_TELEMETRY','ACTIVE']] },
+      { file:'gameplay.ini', values:[['PYTHON','ENABLE_PYTHON']] },
+      { file:'replay.ini', values:[['REPLAY','MAX_SIZE_MB'],['AUTOSAVE','ENABLED'],['AUTOSAVE','RACE']] }
+    ];
+    const restored = [];
+    for (const item of restorations) {
+      const filePath = path.join(configDirectory, item.file);
+      if (!(await exists(filePath))) continue;
+      const backupPath = filePath + '.bsr-backup';
+      const hasBackup = await exists(backupPath);
+      const current = await fsp.readFile(filePath, 'utf8');
+      if (!hasBackup && item.file !== 'python.ini') continue;
+      const original = hasBackup ? await fsp.readFile(backupPath, 'utf8') : '';
+      let updated = current;
+      for (const [section,key] of item.values) updated = restoreIniValue(updated, original, section, key);
+      if (updated !== current) {
+        const temporary = filePath + '.bsr-restore';
+        await fsp.writeFile(temporary, updated, 'utf8');
+        await fsp.rename(temporary, filePath);
+      }
+      if (await exists(backupPath)) await fsp.unlink(backupPath);
+      if (!updated.trim()) await fsp.unlink(filePath).catch(() => {});
+      restored.push(item.file);
+    }
+    const sessionPath = path.join(configDirectory, 'bsr_telemetry_session.json');
+    await fsp.unlink(sessionPath).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    this.telemetrySetup = null;
+    this.replayAutosave = null;
+    return { enabled:false, restored };
   }
 
   async saveState() {
@@ -1344,9 +1437,8 @@ class BSRContentManager {
   }
 
   async joinServer(raw) {
-    if (!this.telemetryConsent) throw new Error('O consentimento obrigatório do BSR Race Telemetry ainda não foi concedido.');
     if (!(await this.isGameDirectory(this.state.gamePath))) throw new Error('Localize a instalação do Assetto Corsa antes de entrar no servidor.');
-    await this.ensureTelemetryReady();
+    if (this.telemetryConsent) await this.ensureTelemetryReady();
     const host = String(raw?.host || '').trim().toLowerCase();
     if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$|^(?:\d{1,3}\.){3}\d{1,3}$/.test(host)) throw new Error('Endereço do servidor inválido.');
     const serverPort = Number(raw.serverPort); const httpPort = Number(raw.httpPort);
@@ -1378,17 +1470,19 @@ class BSRContentManager {
     const original = await fsp.readFile(raceIni, 'utf8').catch(() => '');
     const backup = `${raceIni}.bsr-backup`;
     if (original && !(await exists(backup))) await fsp.writeFile(backup, original, 'utf8');
-    const telemetrySession = {
-      sessionId:crypto.randomUUID(), startedAtEpoch:Date.now() / 1000, raceId:cleanText(raw.raceId, 40), steamId:steamGuid,
-      driverName:cleanText(raw.driverName || 'Piloto BSR', 100), serverHost:host,
-      serverPort:server.gamePort, serverHttpPort:server.httpPort, serverName:server.name || '',
-      track:track.actual, carModel:requestedCar, startedAt:new Date().toISOString()
-    };
-    const telemetryConfigPath = path.join(configDirectory, 'bsr_telemetry_session.json');
-    const telemetryConfigTemp = telemetryConfigPath + '.tmp';
-    await fsp.writeFile(telemetryConfigTemp, JSON.stringify(telemetrySession, null, 2), 'utf8');
-    await fsp.copyFile(telemetryConfigTemp, telemetryConfigPath);
-    await fsp.unlink(telemetryConfigTemp).catch(() => {});
+    if (this.telemetryConsent) {
+      const telemetrySession = {
+        sessionId:crypto.randomUUID(), startedAtEpoch:Date.now() / 1000, raceId:cleanText(raw.raceId, 40), steamId:steamGuid,
+        driverName:cleanText(raw.driverName || 'Piloto BSR', 100), serverHost:host,
+        serverPort:server.gamePort, serverHttpPort:server.httpPort, serverName:server.name || '',
+        track:track.actual, carModel:requestedCar, startedAt:new Date().toISOString()
+      };
+      const telemetryConfigPath = path.join(configDirectory, 'bsr_telemetry_session.json');
+      const telemetryConfigTemp = telemetryConfigPath + '.tmp';
+      await fsp.writeFile(telemetryConfigTemp, JSON.stringify(telemetrySession, null, 2), 'utf8');
+      await fsp.copyFile(telemetryConfigTemp, telemetryConfigPath);
+      await fsp.unlink(telemetryConfigTemp).catch(() => {});
+    }
     const updated = updateIniSections(original, {
       RACE:{ MODEL:requestedCar, MODEL_CONFIG:'', SKIN:selectedSkin, TRACK:track.track, CONFIG_TRACK:track.layout, CARS:1, AI_LEVEL:100, FIXED_SETUP:0, PENALTIES:1, JUMP_START_PENALTY:0, DRIFT_MODE:0, RACE_LAPS:0 },
       CAR_0:{ MODEL:'-', MODEL_CONFIG:'', SKIN:'', DRIVER_NAME:cleanText(raw.driverName || 'Piloto BSR', 100), NATIONALITY:'', NATION_CODE:'', TEAM:'', SETUP:'', BALLAST:0, RESTRICTOR:0 },
@@ -1403,7 +1497,7 @@ class BSRContentManager {
   }
 }
 
-function registerContentManager({ app, dialog, net, BrowserWindow, ipcMain, getMainWindow, actools = null, telemetryConsent = false, clientKey = '' }) {
+function registerContentManager({ app, dialog, net, BrowserWindow, ipcMain, getMainWindow, actools = null, telemetryConsent = false, clientKey = '', onTelemetryDisabled = null }) {
   const manager = new BSRContentManager({ app, dialog, net, BrowserWindow, actools, telemetryConsent, clientKey });
   const trusted = event => {
     const window = getMainWindow();
@@ -1413,12 +1507,19 @@ function registerContentManager({ app, dialog, net, BrowserWindow, ipcMain, getM
   const guardTelemetrySetup = async operation => {
     try { return await operation(); }
     catch (error) {
-      if (telemetryConsent && ['BSR_ELEVATION_DENIED','BSR_TELEMETRY_SETUP_FAILED'].includes(error.code)) {
+      if (manager.telemetryConsent && ['BSR_ELEVATION_DENIED','BSR_TELEMETRY_SETUP_FAILED'].includes(error.code)) {
+        manager.telemetryConsent = false;
         const message = error.code === 'BSR_ELEVATION_DENIED'
-          ? 'A autorização do Windows foi recusada. O BSR Race Telemetry não foi instalado e o launcher será encerrado.'
-          : 'Não foi possível instalar ou configurar o BSR Race Telemetry. O launcher será encerrado para manter a integração obrigatória completa.';
-        await dialog.showMessageBox({ type:'error', title:'BSR Race Telemetry obrigatório', message, buttons:['Sair'] }).catch(() => {});
-        app.quit();
+          ? 'A autorização do Windows foi recusada. O Hub continuará funcionando sem telemetria; você pode reativá-la no menu BSR.'
+          : 'Não foi possível configurar a telemetria. O Hub continuará funcionando sem coleta automática; tente novamente pelo menu BSR.';
+        await manager.disableTelemetry().catch(cleanupError => {
+          console.warn('[BSR Telemetry] Não foi possível restaurar todos os INIs:', cleanupError.message);
+        });
+        await Promise.resolve(onTelemetryDisabled?.()).catch(disableError => {
+          console.warn('[BSR Telemetry] Não foi possível persistir o opt-out:', disableError.message);
+        });
+        await dialog.showMessageBox({ type:'warning', title:'Telemetria desativada', message, buttons:['Continuar'] }).catch(() => {});
+        return operation();
       }
       throw error;
     }
@@ -1441,4 +1542,4 @@ function registerContentManager({ app, dialog, net, BrowserWindow, ipcMain, getM
   return manager;
 }
 
-module.exports = { APP_ID, API_URL, BSRContentManager, registerContentManager, sanitizePackageMetadata, validateArchiveEntry, validateZipEntry, isSymbolicLinkEntry, extractZipArchive, detectArchiveLayout, detectArchiveFormat, isOptionalArchiveMetadata, isInside, parseSteamLibraries, setIniValue, updateIniSections, cleanSessionToken, normalizeServerTrack, resolveServerTrack, normalizeOnlineServerInformation, googleDriveFileId, canonicalGoogleDriveUrl, googleDriveConfirmationUrl };
+module.exports = { APP_ID, API_URL, BSRContentManager, registerContentManager, sanitizePackageMetadata, validateArchiveEntry, validateZipEntry, isSymbolicLinkEntry, extractZipArchive, detectArchiveLayout, detectArchiveFormat, isOptionalArchiveMetadata, isInside, parseSteamLibraries, setIniValue, readIniValue, removeIniValue, updateIniSections, cleanSessionToken, normalizeServerTrack, resolveServerTrack, normalizeOnlineServerInformation, googleDriveFileId, canonicalGoogleDriveUrl, googleDriveConfirmationUrl };

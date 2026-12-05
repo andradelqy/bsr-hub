@@ -279,6 +279,30 @@
       return data.results || [];
     },
 
+    async getNotifications() {
+      return this.cloud('getNotifications');
+    },
+
+    async markNotificationsRead(ids) {
+      return this.cloud('markNotificationsRead', { ids:Array.isArray(ids) ? ids : [ids] });
+    },
+
+    async getSharedSetups(filters = {}) {
+      return this.cloud('getSharedSetups', {
+        carId:filters.carId || undefined,
+        trackId:filters.trackId || undefined,
+        limit:Math.min(Math.max(Number(filters.limit) || 120, 1), 250)
+      });
+    },
+
+    async getNotificationPreferences() {
+      return this.cloud('getNotificationPreferences');
+    },
+
+    async saveNotificationPreferences(preferences) {
+      return this.cloud('saveNotificationPreferences', { preferences });
+    },
+
     async getRaceResults(sessionId, raceId) {
       const normalizedSessionId = sessionId == null ? '' : String(sessionId).trim();
       const normalizedRaceId = raceId == null ? '' : String(raceId).trim();

@@ -8,14 +8,16 @@ Em **App Settings > Security & Keys**, obtenha o App ID e a JavaScript Key e ger
 
 ## 2. Publique o Cloud Code primeiro
 
-Execute `node scripts/stage-cloud-upload.cjs`. No painel Back4App, envie os seis arquivos JavaScript de `deploy/cloud-code/current` juntos: `main.js`, `bsr-secure-v14.js`, `rating-engine.js`, `rating-policy.js`, `rating-publication.js` e `rating-calibration.js`. Após o deploy, execute uma vez o Cloud Job `initializeRatingPublication`, sem execuções simultâneas. Use a versão compatível mais recente do Hub (atualmente 1.6.21) nas publicações administrativas. Consulte [RATINGS_3_1_RELEASE.md](RATINGS_3_1_RELEASE.md) para regras, recuperação, compatibilidade e limitações.
+Execute `node scripts/stage-cloud-upload.cjs`. No painel Back4App, envie os seis arquivos JavaScript de `deploy/cloud-code/current` juntos: `main.js`, `bsr-secure-v14.js`, `rating-engine.js`, `rating-policy.js`, `rating-publication.js` e `rating-calibration.js`. Após o deploy, execute uma vez o Cloud Job `initializeRatingPublication`, sem execuções simultâneas. O código-fonte do launcher nesta linha de preparação está em 1.6.27; não distribua essa versão antes da conclusão do workflow de release e da validação do instalador assinado. Consulte [RATINGS_3_1_RELEASE.md](RATINGS_3_1_RELEASE.md) para regras, recuperação, compatibilidade e limitações.
 
 Esse código é compatível com Parse Server 7/Node 18: usa `fetch` para validar a resposta OpenID diretamente na Steam e não depende mais de `Parse.Cloud.httpRequest`.
+
+**Notificações:** este mesmo deploy registra avisos únicos ao criar registros em `Races` e `Championships` e ao confirmar uma inscrição em `reserveRaceCar`. Os avisos de inscrição são direcionados ao SteamID do piloto; os demais são públicos para os pilotos autorizados. A leitura é individual por SteamID (`readBy`), e `eventKey` evita gerar o mesmo evento duas vezes. As funções `getNotifications`, `markNotificationsRead`, `getNotificationPreferences` e `saveNotificationPreferences` fazem parte do pacote e precisam ser publicadas junto com o restante do Cloud Code. No desktop, a fila local, preferências de máquina e IDs já entregues ficam em `userData/notifications-state.json`; as preferências de categoria ficam associadas à conta Parse.
 
 Em **Server Settings > Config Vars** ou Parse Config, defina:
 
 - `STEAM_API_KEY`: Web API Key da Steam, usada somente pelo servidor para obter nome e avatar;
-- `STEAM_ALLOWED_CALLBACKS` (opcional): lista separada por vírgulas de callbacks HTTPS adicionais autorizados, com protocolo, host e caminho exatos. O callback oficial atual `https://brasilsimracing.com/site/steam_callback.html` permanece permitido mesmo quando esta variável estiver definida. O domínio anterior `https://bsrracing2.netlify.site/app/site/steam_callback.html` é aceito temporariamente durante a migração. O desktop continua restrito a loopback.
+- `STEAM_ALLOWED_CALLBACKS` (opcional): lista separada por vírgulas de callbacks HTTPS adicionais autorizados, com protocolo, host e caminho exatos. O callback oficial `https://brasilsimracing.com/steam_callback.html` permanece permitido; o callback Netlify `https://bsrracing2.netlify.app/steam_callback.html` é mantido temporariamente como legado durante a transição. O desktop continua restrito a loopback.
 
 O callback desktop usa temporariamente `http://127.0.0.1:<porta>/steam/callback`. Somente loopback é aceito.
 
@@ -98,7 +100,7 @@ O deploy precisa incluir `site/login.html` e `site/steam_callback.html`; ambos e
 
 ## 6. Validação pós-deploy
 
-1. Abra `https://bsrracing2.netlify.site/app/site/login.html` e confirme o login Steam.
+1. Abra `https://brasilsimracing.com/login.html` (ou o domínio Netlify atual `https://bsrracing2.netlify.app/login.html`) e confirme o login Steam.
 2. Feche e reabra o navegador/app: a sessão deve continuar válida até o logout, a expiração ou a revogação no Back4App.
 3. Confirme que uma chamada REST pública direta a `Driver`, `CarReservations`, `Reports` e `AuditLog` retorna acesso negado.
 4. Confirme que corridas, classificação e resultados continuam visíveis pelo launcher.
@@ -106,3 +108,19 @@ O deploy precisa incluir `site/login.html` e `site/steam_callback.html`; ambos e
 6. Revogue a sessão em `_Session` e confirme que a próxima chamada leva o usuário novamente ao login.
 
 Nunca coloque a Master Key, a Steam Web API Key ou credenciais administrativas em `site/config.js`, HTML, Electron renderer ou qualquer arquivo distribuído.
+
+
+## 3. Biblioteca de setups compartilhados
+
+O Cloud Code desta versão também inclui a biblioteca \`SharedSetup\`. A classe é criada automaticamente pelo Parse no primeiro setup publicado; não crie registros por REST nem libere escrita pública na CLP. As operações devem passar pelas funções Cloud e usar sessão Parse autenticada:
+
+- \`findSharedSetupDuplicate\`: verifica duplicidade por carro, pista e hash SHA-256;
+- \`registerSharedSetup\`: valida proprietário, metadados, URL de Parse Files, tamanho, hash e estrutura INI antes de publicar;
+- \`getSharedSetups\`: lista apenas registros ativos/aprovados e permite filtros \`carId\` e \`trackId\`;
+- \`recordSharedSetupDownload\`: registra a instalação/transferência concluída.
+
+O arquivo é enviado para Parse Files por HTTPS e a classe \`SharedSetup\` guarda título, observações, carro, pista, autor Steam, data, URL, tamanho, SHA-256 e contador de downloads. O ACL é individual para o proprietário e para a role administrativa; as funções Cloud usam Master Key no servidor após validar a sessão do piloto. Mantenha o \`beforeFind\`, \`beforeSave\` e \`beforeDelete\` de \`SharedSetup\` restritos à role admin.
+
+No launcher Windows, os setups locais são lidos em \`Documentos\\Assetto Corsa\\setups\\<carro>\\<pista>\\*.ini\` (incluindo uma subpasta de layout). O cliente permite publicar somente arquivos \`.ini\` de até 2 MB com estrutura de seções e atribuições válida. Na instalação, o arquivo é baixado apenas de \`parsefiles.back4app.com\`, validado por tamanho e SHA-256 e gravado como uma nova cópia; nomes existentes recebem sufixo incremental e nunca são sobrescritos. O computador precisa ter o carro e a pista instalados no Assetto Corsa.
+
+Publique o Cloud Code atualizado antes de disponibilizar o cliente 1.6.27. Valide com duas contas Steam distintas: a primeira publica um setup, a segunda filtra por carro/pista e instala uma cópia, e a primeira tenta publicar novamente o mesmo hash para confirmar a deduplicação. A nova funcionalidade está no código-fonte local até o upload do Cloud Code e a distribuição da versão desktop.

@@ -1,6 +1,6 @@
 # BSR Racing Hub
 
-**Versão atual do aplicativo:** 1.6.23
+**Versão local em preparação:** 1.6.24 (ainda sem release público)
 
 Repositório de desenvolvimento do BSR Racing Hub, plataforma da Brasil Sim Racing. Aqui ficam separados o código do site, o launcher Windows, os serviços de backend, os testes e as ferramentas de build.
 

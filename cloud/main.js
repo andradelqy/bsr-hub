@@ -113,6 +113,30 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
   finally { clearTimeout(timeout); }
 }
 
+async function readSharedSetupFileBytes(response) {
+  const contentLength = Number(response.headers?.get?.('content-length') || 0);
+  if (contentLength > SHARED_SETUP_MAX_BYTES) throw new Error('O setup enviado excede 2 MB.');
+  if (response.body?.getReader) {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let length = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > SHARED_SETUP_MAX_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw new Error('O setup enviado excede 2 MB.');
+      }
+      chunks.push(Buffer.from(value));
+    }
+    return Buffer.concat(chunks, length);
+  }
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (buffer.length > SHARED_SETUP_MAX_BYTES) throw new Error('O setup enviado excede 2 MB.');
+  return buffer;
+}
+
 function decodeSteamXml(value) {
   return String(value || '').replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
     .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'");
@@ -716,14 +740,138 @@ Parse.Cloud.define('getPublicStandings', async request => {
   });
 });
 
+const DEFAULT_NOTIFICATION_PREFERENCES = Object.freeze({
+  enabled:true,
+  races:true,
+  championships:true,
+  registrations:true,
+  updates:true,
+  content:true
+});
+
+function normalizeNotificationPreferences(value = {}) {
+  const source = value && typeof value === 'object' ? value : {};
+  return Object.fromEntries(Object.entries(DEFAULT_NOTIFICATION_PREFERENCES).map(([key, fallback]) => [
+    key, typeof source[key] === 'boolean' ? source[key] : fallback
+  ]));
+}
+
+async function createHubNotification(value = {}) {
+  const eventKey = cleanText(value.eventKey, 180);
+  const title = cleanText(value.title, 120);
+  const message = cleanText(value.message, 500);
+  const type = cleanText(value.type, 30).toLowerCase();
+  if (!eventKey || !title || !message || !['races','championships','registrations','updates','content'].includes(type)) return null;
+
+  const existing = await new Parse.Query('Notifications').equalTo('eventKey', eventKey).first({ useMasterKey:true });
+  if (existing) return { objectId:existing.id, duplicate:true };
+
+  const notification = new Parse.Object('Notifications');
+  const steamGUID = cleanText(value.steamGUID, 20);
+  notification.set({
+    eventKey, type, title, message,
+    timestamp:new Date(),
+    actionUrl:cleanText(value.actionUrl || '#/notifications', 300),
+    readBy:[]
+  });
+  if (steamGUID) notification.set('steamGUID', steamGUID);
+  const acl = new Parse.ACL();
+  acl.setRoleReadAccess('admin', true);
+  acl.setRoleWriteAccess('admin', true);
+  notification.setACL(acl);
+  await notification.save(null, { useMasterKey:true });
+  return { objectId:notification.id, duplicate:false };
+}
+
 Parse.Cloud.define('getNotifications', async request => {
   await requireHubAccess(request);
-  const steamId = request.user?.get('steamId');
+  const steamId = cleanText(request.user?.get('steamId'), 20);
   const publicQuery = new Parse.Query('Notifications'); publicQuery.doesNotExist('steamGUID');
   const query = steamId ? Parse.Query.or(publicQuery, new Parse.Query('Notifications').equalTo('steamGUID', steamId)) : publicQuery;
-  query.descending('timestamp'); query.limit(30);
-  return (await query.find({ useMasterKey: true })).map(item => ({ objectId: item.id, title: item.get('title'), message: item.get('message'), timestamp: item.get('timestamp'), createdAt: item.createdAt, seen: item.get('seen') }));
+  query.descending('timestamp'); query.limit(50);
+  const items = await query.find({ useMasterKey:true });
+  return items.map(item => ({
+    objectId:item.id,
+    title:item.get('title'),
+    message:item.get('message'),
+    timestamp:item.get('timestamp'),
+    createdAt:item.createdAt,
+    type:item.get('type') || 'races',
+    actionUrl:item.get('actionUrl') || '#/notifications',
+    seen:steamId ? (Array.isArray(item.get('readBy')) ? item.get('readBy').includes(steamId) : Boolean(item.get('seen'))) : Boolean(item.get('seen'))
+  }));
 });
+
+Parse.Cloud.define('markNotificationsRead', async request => {
+  const user = await requireHubUser(request);
+  const steamId = cleanText(user.get('steamId'), 20);
+  const ids = [...new Set((Array.isArray(request.params.ids) ? request.params.ids : [request.params.id]).map(value => cleanText(value, 40)).filter(Boolean))].slice(0, 100);
+  if (!steamId || !ids.length) return { updated:0 };
+  const query = new Parse.Query('Notifications');
+  query.containedIn('objectId', ids);
+  const items = await query.find({ useMasterKey:true });
+  let updated = 0;
+  for (const item of items) {
+    const target = cleanText(item.get('steamGUID'), 20);
+    if (target && target !== steamId) continue;
+    item.addUnique('readBy', steamId);
+    await item.save(null, { useMasterKey:true });
+    updated += 1;
+  }
+  return { updated };
+});
+
+Parse.Cloud.define('getNotificationPreferences', async request => {
+  const user = await requireHubUser(request);
+  return normalizeNotificationPreferences(user.get('notificationPreferences'));
+});
+
+Parse.Cloud.define('saveNotificationPreferences', async request => {
+  const user = await requireHubUser(request);
+  const preferences = normalizeNotificationPreferences(request.params.preferences);
+  user.set('notificationPreferences', preferences);
+  await user.save(null, { useMasterKey:true });
+  return preferences;
+});
+
+if (typeof Parse.Cloud.afterSave === 'function') {
+Parse.Cloud.afterSave('Races', async request => {
+  if (request.original) return;
+  const race = request.object;
+  const status = cleanText(race.get('status'), 30).toLowerCase();
+  if (['rascunho','draft','fechada','fechado','encerrada','encerrado','cancelada','cancelado'].includes(status)) return;
+  const name = cleanText(race.get('title') || race.get('name'), 120) || 'Nova corrida BSR';
+  const track = cleanText(race.get('track') || race.get('circuit'), 100);
+  const startAt = race.get('startAt') || race.get('date');
+  const dateLabel = startAt && !Number.isNaN(new Date(startAt).getTime())
+    ? new Date(startAt).toLocaleString('pt-BR', { dateStyle:'short', timeStyle:'short', timeZone:'America/Sao_Paulo' })
+    : '';
+  const details = [track, dateLabel].filter(Boolean).join(' · ');
+  await createHubNotification({
+    eventKey:`race.created:${race.id}`,
+    type:'races',
+    title:'Nova corrida publicada',
+    message:details ? `${name} · ${details}` : name,
+    actionUrl:'#/races'
+  });
+});
+
+Parse.Cloud.afterSave('Championships', async request => {
+  if (request.original) return;
+  const championship = request.object;
+  const status = cleanText(championship.get('status'), 30).toLowerCase();
+  if (['rascunho','draft','cancelado','cancelada','encerrado','encerrada'].includes(status)) return;
+  const name = cleanText(championship.get('name') || championship.get('title'), 120) || 'Novo campeonato BSR';
+  const category = cleanText(championship.get('category') || championship.get('carClass'), 100);
+  await createHubNotification({
+    eventKey:`championship.created:${championship.id}`,
+    type:'championships',
+    title:'Novo campeonato publicado',
+    message:category ? `${name} · ${category}` : name,
+    actionUrl:'#/championships'
+  });
+});
+}
 
 Parse.Cloud.define('verifyAdminSession', async request => {
   const user = await requireUser(request);
@@ -827,6 +975,138 @@ Parse.Cloud.define('getMyTelemetryEvidenceSessions', async request => {
       complete, chunks:complete ? chunks : []
     };
   }).sort((a,b) => new Date(b.uploadedAt || 0).getTime() - new Date(a.uploadedAt || 0).getTime());
+});
+
+const SHARED_SETUP_MAX_BYTES = 2 * 1024 * 1024;
+
+function normalizeSharedSetupCar(value) {
+  const id = String(value || '').trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9_.-]{0,119}$/i.test(id)) throw new Parse.Error(Parse.Error.VALIDATION_ERROR, 'Carro do setup inválido.');
+  return id;
+}
+
+function normalizeSharedSetupTrack(value) {
+  const id = String(value || '').trim().toLowerCase().replaceAll('\\', '/').replace(/^\/+|\/+$/g, '');
+  if (!/^[a-z0-9][a-z0-9_.-]{0,119}(?:\/[a-z0-9][a-z0-9_.-]{0,119})?$/i.test(id)) {
+    throw new Parse.Error(Parse.Error.VALIDATION_ERROR, 'Pista do setup inválida.');
+  }
+  return id;
+}
+
+function sharedSetupDTO(item) {
+  return {
+    objectId:item.id,
+    title:item.get('title') || 'Setup BSR',
+    description:item.get('description') || '',
+    carId:item.get('carId'),
+    carName:item.get('carName') || item.get('carId'),
+    trackId:item.get('trackId'),
+    trackName:item.get('trackName') || item.get('trackId'),
+    authorName:item.get('authorName') || 'Piloto BSR',
+    fileName:item.get('fileName'),
+    fileUrl:item.get('fileUrl'),
+    sha256:item.get('sha256'),
+    sizeBytes:Number(item.get('sizeBytes') || 0),
+    downloadCount:Number(item.get('downloadCount') || 0),
+    createdAt:item.createdAt ? item.createdAt.toISOString() : new Date().toISOString()
+  };
+}
+
+async function findSharedSetupByHash(carId, trackId, sha256) {
+  const query = new Parse.Query('SharedSetup');
+  query.equalTo('carId', carId);
+  query.equalTo('trackId', trackId);
+  query.equalTo('sha256', sha256);
+  query.equalTo('active', true);
+  return query.first({ useMasterKey:true });
+}
+
+Parse.Cloud.define('findSharedSetupDuplicate', async request => {
+  await requireHubUser(request);
+  const carId = normalizeSharedSetupCar(request.params?.carId);
+  const trackId = normalizeSharedSetupTrack(request.params?.trackId);
+  const sha256 = cleanText(request.params?.sha256, 64).toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(sha256)) throw new Parse.Error(Parse.Error.VALIDATION_ERROR, 'Hash SHA-256 inválido.');
+  const existing = await findSharedSetupByHash(carId, trackId, sha256);
+  return existing ? { duplicate:true, setup:sharedSetupDTO(existing) } : { duplicate:false };
+});
+
+Parse.Cloud.define('registerSharedSetup', async request => {
+  const user = await requireHubUser(request);
+  const value = request.params && typeof request.params === 'object' ? request.params : {};
+  const carId = normalizeSharedSetupCar(value.carId);
+  const trackId = normalizeSharedSetupTrack(value.trackId);
+  const title = cleanText(value.title, 100);
+  const description = cleanText(value.description, 1200);
+  const fileName = cleanText(value.fileName, 180);
+  const fileUrl = cleanText(value.fileUrl, 1500);
+  const sha256 = cleanText(value.sha256, 64).toLowerCase();
+  const sizeBytes = Number(value.sizeBytes);
+  let url;
+  try { url = new URL(fileUrl); } catch (_) {}
+  if (!title || !/^[a-z0-9][a-z0-9_.-]{0,140}\.ini$/i.test(fileName)
+      || !url || url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'parsefiles.back4app.com'
+      || !/^[a-f0-9]{64}$/.test(sha256)
+      || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > SHARED_SETUP_MAX_BYTES) {
+    throw new Parse.Error(Parse.Error.VALIDATION_ERROR, 'Arquivo ou metadados do setup inválidos.');
+  }
+  const existing = await findSharedSetupByHash(carId, trackId, sha256);
+  if (existing) return { ...sharedSetupDTO(existing), duplicate:true };
+
+  const fileResponse = await fetchWithTimeout(url.href, {}, 15000);
+  if (!fileResponse.ok) throw new Parse.Error(Parse.Error.VALIDATION_ERROR, 'Não foi possível validar o arquivo enviado.');
+  const fileBuffer = await readSharedSetupFileBytes(fileResponse);
+  if (fileBuffer.length !== sizeBytes || crypto.createHash('sha256').update(fileBuffer).digest('hex') !== sha256) {
+    throw new Parse.Error(Parse.Error.VALIDATION_ERROR, 'O arquivo armazenado não corresponde ao tamanho ou hash informado.');
+  }
+  const fileText = fileBuffer.toString('utf8');
+  const hasIniSections = /^\s*\[[a-z0-9_. -]{1,80}\]\s*$/im.test(fileText);
+  const iniAssignments = fileText.split(/\r?\n/).filter(line => /^\s*[a-z0-9_.-]+\s*=/i.test(line)).length;
+  if (!fileBuffer.length || fileText.includes('\0') || fileText.includes('\uFFFD') || !hasIniSections || iniAssignments < 3) {
+    throw new Parse.Error(Parse.Error.VALIDATION_ERROR, 'O arquivo enviado não tem uma estrutura de setup Assetto Corsa válida.');
+  }
+
+  const steamId = cleanText(user.get('steamId'), 20);
+  const authorName = cleanText(user.get('displayName') || user.getUsername() || 'Piloto BSR', 100);
+  const item = new Parse.Object('SharedSetup');
+  item.set({
+    title, description, carId, carName:cleanText(value.carName || carId, 120), trackId, trackName:cleanText(value.trackName || trackId, 120),
+    authorName, owner:user, steamId, fileName, fileUrl:url.href, sha256,
+    sizeBytes, downloadCount:0, active:true, approved:true, publishedAt:new Date()
+  });
+  const acl = new Parse.ACL(user);
+  acl.setReadAccess(user, true);
+  acl.setWriteAccess(user, true);
+  acl.setRoleReadAccess('admin', true);
+  acl.setRoleWriteAccess('admin', true);
+  item.setACL(acl);
+  await item.save(null, { useMasterKey:true });
+  return { ...sharedSetupDTO(item), duplicate:false };
+});
+
+Parse.Cloud.define('getSharedSetups', async request => {
+  await requireHubAccess(request);
+  const query = new Parse.Query('SharedSetup');
+  query.equalTo('active', true);
+  query.equalTo('approved', true);
+  if (request.params?.carId) query.equalTo('carId', normalizeSharedSetupCar(request.params.carId));
+  if (request.params?.trackId) query.equalTo('trackId', normalizeSharedSetupTrack(request.params.trackId));
+  query.descending('createdAt');
+  query.limit(Math.max(1, Math.min(Number(request.params?.limit) || 120, 250)));
+  return (await query.find({ useMasterKey:true })).map(sharedSetupDTO);
+});
+
+Parse.Cloud.define('recordSharedSetupDownload', async request => {
+  await requireHubUser(request);
+  const objectId = cleanText(request.params?.objectId, 40);
+  if (!/^[A-Za-z0-9]{1,40}$/.test(objectId)) throw new Parse.Error(Parse.Error.VALIDATION_ERROR, 'Setup inválido.');
+  const item = await new Parse.Query('SharedSetup').get(objectId, { useMasterKey:true });
+  if (!item || item.get('active') !== true || item.get('approved') !== true) {
+    throw new Parse.Error(Parse.Error.OBJECT_NOT_FOUND, 'Este setup não está mais disponível.');
+  }
+  item.increment('downloadCount', 1);
+  await item.save(null, { useMasterKey:true });
+  return { downloadCount:Number(item.get('downloadCount') || 0) };
 });
 
 const CONTENT_TYPES = new Set(['car', 'track', 'skin', 'app', 'extension', 'showroom']);
@@ -1126,6 +1406,14 @@ Parse.Cloud.define('reserveRaceCar', async request => {
   acl.setPublicReadAccess(true);
   reservation.setACL(acl);
   await reservation.save(null, { useMasterKey: true });
+  await createHubNotification({
+    eventKey:`registration.confirmed:${raceId}:${userSteamId}`,
+    type:'registrations',
+    steamGUID:userSteamId,
+    title:'Inscrição confirmada',
+    message:`${cleanText(race.get('title') || race.get('name'), 120) || 'Corrida BSR'} · ${carModel}`,
+    actionUrl:'#/races'
+  }).catch(error => console.warn('[BSR Notifications] Inscrição salva, mas o aviso não foi criado:', error?.message || error));
   return { objectId: reservation.id, status: 'confirmed' };
 });
 
@@ -2074,7 +2362,7 @@ Parse.Cloud.beforeSave(Parse.User, request => {
   }
 });
 
-for (const className of ['Driver', 'CarReservations', 'RaceResult', 'ChampionshipStandings', 'Notifications', 'Reports', 'AuditLog', 'AuthChallenge', 'RaceImports', 'RatingLedger', 'ContentPackage', 'RaceConnection', 'ServerProfile', 'HubAccessPolicy', 'HubAccessGrant', 'TelemetryEvidence']) {
+for (const className of ['Driver', 'CarReservations', 'RaceResult', 'ChampionshipStandings', 'Notifications', 'Reports', 'AuditLog', 'AuthChallenge', 'RaceImports', 'RatingLedger', 'ContentPackage', 'RaceConnection', 'ServerProfile', 'HubAccessPolicy', 'HubAccessGrant', 'TelemetryEvidence', 'SharedSetup']) {
   Parse.Cloud.beforeFind(className, requireAdminAccess);
 }
 
@@ -2082,7 +2370,7 @@ for (const className of ['Races', 'Championships', 'Categories', 'Dependencies']
   Parse.Cloud.beforeFind(className, requireHubReadAccess);
 }
 
-for (const className of ['Races', 'Championships', 'Categories', 'Dependencies', 'Driver', 'CarReservations', 'RaceResult', 'ChampionshipStandings', 'Notifications', 'Reports', 'AuditLog', 'AuthChallenge', 'RaceImports', 'ContentPackage', 'RaceConnection', 'ServerProfile', 'HubAccessPolicy', 'HubAccessGrant', 'TelemetryEvidence', 'Teams', 'TeamMembers', 'CarPresets', 'ChampionshipCarReservations', 'SeasonArchive']) {
+for (const className of ['Races', 'Championships', 'Categories', 'Dependencies', 'Driver', 'CarReservations', 'RaceResult', 'ChampionshipStandings', 'Notifications', 'Reports', 'AuditLog', 'AuthChallenge', 'RaceImports', 'ContentPackage', 'RaceConnection', 'ServerProfile', 'HubAccessPolicy', 'HubAccessGrant', 'TelemetryEvidence', 'SharedSetup', 'Teams', 'TeamMembers', 'CarPresets', 'ChampionshipCarReservations', 'SeasonArchive']) {
   Parse.Cloud.beforeSave(className, requireAdminAccess);
   Parse.Cloud.beforeDelete(className, requireAdminAccess);
 }

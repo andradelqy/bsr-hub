@@ -53,6 +53,21 @@ const { BsrTelemetryUploader, parseTelemetryLog, fileIdentity, CHUNK_BYTES } = r
 
     const now = Date.now();
     await fs.utimes(logPath, now / 1000 - 30, now / 1000 - 30);
+    const optedOutUploader = new BsrTelemetryUploader({
+      appId:'test-app',
+      clientKey:'test-client-key',
+      documentsDir:docs,
+      userData:path.join(root, 'opt-out-state'),
+      notBeforeMs:now
+    });
+    await optedOutUploader.initialize();
+    optedOutUploader.sessionToken = 'r:test-session-token-12345';
+    let oldFilesUploaded = 0;
+    optedOutUploader._uploadFile = async () => { oldFilesUploaded += 1; };
+    await optedOutUploader._considerTelemetry(logPath);
+    assert.equal(oldFilesUploaded, 0, 're-enabling consent must not upload telemetry files created before the new opt-in');
+    optedOutUploader.close();
+
     const logStat = await fs.stat(logPath);
     uploader.stability.set(logPath, {
       identity:fileIdentity(logPath, logStat),

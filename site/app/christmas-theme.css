@@ -1,0 +1,688 @@
+/* BSR Racing Hub — Christmas season theme.
+   Kept separate from app.css so the original visual system can be restored by
+   removing this stylesheet reference. */
+:root{
+  color-scheme:dark;
+  --bg:#070c12;
+  --surface:#101821;
+  --surface2:#151f29;
+  --surface3:#1d2a34;
+  --line:#34434e;
+  --soft:rgba(220,235,244,.09);
+  --text:#f4f7fa;
+  --text2:#c2ccd4;
+  --muted:#84939f;
+  --accent:#c33340;
+  --yellow:#e6c77a;
+  --green:#43a765;
+  --red:#df4b58;
+  --blue:#9fc7df;
+  --radius:13px;
+  --shadow:0 24px 80px rgba(0,0,0,.58);
+}
+html,body{background:#070c12}
+body.holiday-theme{
+  background:
+    radial-gradient(ellipse at 14% 4%,rgba(45,96,66,.13),transparent 32%),
+    radial-gradient(ellipse at 88% 8%,rgba(157,39,49,.14),transparent 30%),
+    #070c12;
+}
+body.holiday-theme::before,
+body.holiday-theme::after{
+  content:"";
+  position:fixed;
+  z-index:500;
+  inset:-25vh 0 0;
+  pointer-events:none;
+  background-repeat:repeat;
+}
+body.holiday-theme::before{
+  opacity:.28;
+  background-image:
+    radial-gradient(2px 2px at 22px 32px,rgba(255,255,255,.95) 98%,transparent),
+    radial-gradient(1.5px 1.5px at 94px 118px,rgba(226,241,250,.8) 98%,transparent),
+    radial-gradient(2.5px 2.5px at 174px 68px,rgba(255,255,255,.78) 98%,transparent),
+    radial-gradient(1px 1px at 134px 188px,rgba(255,255,255,.7) 98%,transparent);
+  background-size:220px 230px;
+  animation:bsr-snow-fall 24s linear infinite;
+}
+body.holiday-theme::after{
+  opacity:.18;
+  background-image:
+    radial-gradient(1px 1px at 38px 76px,rgba(255,255,255,.9) 98%,transparent),
+    radial-gradient(1.5px 1.5px at 156px 22px,rgba(226,241,250,.85) 98%,transparent),
+    radial-gradient(1px 1px at 206px 148px,rgba(255,255,255,.82) 98%,transparent);
+  background-size:270px 190px;
+  animation:bsr-snow-fall 34s linear infinite reverse;
+}
+@keyframes bsr-snow-fall{from{transform:translate3d(0,-8vh,0)}to{transform:translate3d(28px,100vh,0)}}
+@media(prefers-reduced-motion:reduce){
+  body.holiday-theme::before,body.holiday-theme::after{animation:none}
+  .nav-item,.button,.play-button,.widget-link,.race-card{transition:none}
+}
+
+/* Desktop frame and evergreen garland */
+.window-bar{
+  background:linear-gradient(90deg,#101a1b,#171319 55%,#11191a);
+  border-bottom:1px solid rgba(195,51,64,.55);
+}
+.window-bar>span{color:#d5ddd9}
+.window-bar button:hover{background:#26352e}
+.window-bar .window-close:hover{background:#a92735}
+.app-shell{
+  border-color:rgba(210,230,239,.12);
+  background:linear-gradient(160deg,rgba(10,17,23,.98),rgba(5,9,14,.99));
+  box-shadow:0 28px 90px rgba(0,0,0,.62),0 0 0 1px rgba(66,156,94,.06);
+}
+.launcher-header{
+  min-height:70px;
+  padding:0 22px;
+  background:linear-gradient(180deg,rgba(7,13,17,.98),rgba(9,15,20,.96));
+  border-bottom:1px solid rgba(255,255,255,.12);
+}
+.launcher-header::before{
+  content:"";
+  position:absolute;
+  z-index:2;
+  inset:0 0 auto;
+  height:8px;
+  pointer-events:none;
+  background:
+    radial-gradient(ellipse at 8% 0%,rgba(52,119,72,.9),transparent 42%),
+    radial-gradient(ellipse at 28% 0%,rgba(40,94,60,.9),transparent 45%),
+    radial-gradient(ellipse at 53% 0%,rgba(52,119,72,.85),transparent 42%),
+    radial-gradient(ellipse at 78% 0%,rgba(40,94,60,.9),transparent 45%),
+    radial-gradient(ellipse at 96% 0%,rgba(52,119,72,.8),transparent 42%),
+    repeating-linear-gradient(105deg,transparent 0 12px,rgba(39,96,56,.36) 13px 17px,transparent 18px 28px);
+  border-bottom:1px solid rgba(65,133,78,.25);
+}
+.launcher-header::after{
+  content:"";
+  position:absolute;
+  z-index:3;
+  top:5px;
+  left:0;
+  right:0;
+  height:5px;
+  pointer-events:none;
+  background-image:
+    radial-gradient(circle,#d84b52 0 2px,transparent 2.8px),
+    radial-gradient(circle,#e5c979 0 1.7px,transparent 2.6px),
+    radial-gradient(circle,#4aa86a 0 2px,transparent 2.8px);
+  background-size:54px 5px,72px 5px,66px 5px;
+  background-position:0 0,18px 0,38px 0;
+  background-repeat:repeat-x;
+  filter:drop-shadow(0 0 4px rgba(221,66,78,.5));
+}
+.brand img{filter:drop-shadow(0 0 9px rgba(70,171,101,.18))}
+.brand b{color:#f7f8f9}
+.brand small{color:#8fa097}
+.main-nav{scrollbar-color:#8e3941 transparent}
+.nav-item{
+  color:#c0cbd1;
+  min-height:36px;
+  font-size:10px;
+}
+.nav-item::before{
+  content:"";
+  position:absolute;
+  z-index:2;
+  top:4px;
+  left:13px;
+  width:10px;
+  height:7px;
+  border-radius:6px 6px 1px 1px;
+  background:#bd3541;
+  border-bottom:2px solid #f1e8dc;
+  transform:rotate(-24deg);
+  box-shadow:0 0 5px rgba(207,55,67,.35);
+  pointer-events:none;
+}
+.nav-item:hover{color:#fff;background:rgba(255,255,255,.08)}
+.nav-item.active{
+  color:#fff;
+  background:linear-gradient(135deg,#b72d3b,#d0444b);
+  box-shadow:0 4px 18px rgba(185,42,56,.22),inset 0 1px rgba(255,255,255,.15);
+}
+.nav-badge{color:#fff;background:#bd2d3b}
+.tool-button,.account-button{
+  border-color:rgba(190,214,226,.17);
+  color:#d5dfe5;
+  background:rgba(255,255,255,.045);
+}
+.tool-button:hover{color:#fff;background:rgba(195,51,64,.18);border-color:rgba(195,51,64,.35)}
+.auth-button{
+  color:#fff;
+  border-color:rgba(195,51,64,.38);
+  background:linear-gradient(135deg,rgba(174,39,53,.22),rgba(255,255,255,.035));
+}
+.auth-button:hover{background:rgba(195,51,64,.28)}
+.workspace{background:transparent}
+.view{color:var(--text)}
+.launcher-footer{
+  position:relative;
+  padding-top:18px;
+  padding-bottom:25px;
+  border-top:1px solid rgba(255,255,255,.06);
+  background:linear-gradient(90deg,rgba(5,10,14,.8),rgba(12,19,23,.65),rgba(5,10,14,.8));
+  color:#a9b6bb;
+}
+.launcher-footer::after{
+  content:"✦ BOAS FESTAS · FELIZ NATAL, PILOTO! ✦";
+  position:absolute;
+  left:50%;
+  bottom:5px;
+  transform:translateX(-50%);
+  color:#9dbea8;
+  font-size:7px;
+  font-weight:800;
+  letter-spacing:.18em;
+  white-space:nowrap;
+}
+.launcher-footer a:hover{color:#fff}
+.service-state.online>i{background:#50b878;box-shadow:0 0 9px rgba(80,184,120,.7)}
+
+/* Shared page language: icy panels, red calls to action, evergreen status. */
+.section-head>div>span,.overline,.profile-identity small,.setup-panel-heading>div>span{color:#d56a70}
+.section-head h2,.launcher-title{color:#f5f8fb;text-shadow:0 4px 22px rgba(0,0,0,.4)}
+.panel,.stat-card,.race-card,.champ-card,.shared-setup-card,.setup-publish-panel,
+.setup-library-panel,.notification-card,.table-wrap,.profile-hero,.race-filter-panel,
+.content-admin-hub,.publisher-wizard,.hub-access-admin-panel,.notification-preferences-panel{
+  border-color:rgba(178,207,222,.15);
+  box-shadow:0 16px 42px rgba(0,0,0,.18);
+}
+.panel,.stat-card,.race-card,.champ-card,.setup-publish-panel,.setup-library-panel{
+  background:linear-gradient(150deg,rgba(20,31,40,.96),rgba(11,18,25,.97));
+}
+.stat-card{border-top-color:rgba(204,64,74,.45)}
+.stat-card em{color:#5b6e7c}
+.stat-card span,.delta.positive{color:#68c187}
+.section-head>div>span{font-weight:800}
+.button{
+  color:#d6e0e5;
+  border-color:rgba(173,199,212,.2);
+  background:linear-gradient(135deg,#1b2a34,#111c25);
+}
+.button:hover{background:linear-gradient(135deg,#263a45,#182630);border-color:rgba(196,218,230,.28)}
+.button.primary,.play-button{
+  color:#fff;
+  border-color:#c33a47;
+  background:linear-gradient(135deg,#a92836,#d34750);
+  box-shadow:0 6px 22px rgba(188,43,57,.22),inset 0 1px rgba(255,255,255,.16);
+}
+.button.primary:hover,.play-button:hover{
+  color:#fff;
+  background:linear-gradient(135deg,#c53b48,#e1585e);
+  box-shadow:0 8px 26px rgba(188,43,57,.3);
+}
+.play-button>span{color:#fff;background:#7e202d}
+.tag{border-color:rgba(184,209,221,.2);background:rgba(20,33,42,.9)}
+.tag.accent,.tag.red{color:#fff;background:#a92e3c;border-color:#d45a64}
+.tag.green{color:#e5ffed;background:#246d42;border-color:#4ea86b}
+.progress i{background:linear-gradient(90deg,#a92d3b,#d45158)}
+.safety-gauge{background:conic-gradient(#4eaf70 var(--value,25%),#27333e 0)}
+.safety-gauge:before{background:var(--surface)}
+.race-card:hover,.champ-card:hover{border-color:rgba(198,68,79,.48);box-shadow:0 18px 40px rgba(0,0,0,.3),0 0 18px rgba(190,47,62,.08)}
+.race-card-cover,.champ-card-cover{filter:saturate(.88) contrast(1.04)}
+.race-card-date{border:1px solid rgba(255,255,255,.12);background:rgba(7,13,18,.9)}
+.widget-body{
+  position:relative;
+  overflow:hidden;
+  border-color:rgba(151,190,166,.27);
+  background:linear-gradient(145deg,rgba(20,35,31,.86),rgba(11,20,24,.92));
+  box-shadow:inset 0 0 25px rgba(42,107,65,.07),0 8px 25px rgba(0,0,0,.18);
+}
+.widget-body::before{
+  content:"";
+  position:absolute;
+  top:5px;
+  left:10px;
+  right:10px;
+  height:5px;
+  pointer-events:none;
+  background-image:
+    radial-gradient(circle,#d74b55 0 2px,transparent 2.8px),
+    radial-gradient(circle,#e6c979 0 1.6px,transparent 2.5px),
+    radial-gradient(circle,#4eb275 0 2px,transparent 2.8px);
+  background-size:48px 5px,64px 5px,56px 5px;
+  background-position:0 0,18px 0,35px 0;
+  background-repeat:repeat-x;
+  filter:drop-shadow(0 0 4px rgba(224,74,83,.42));
+}
+.launcher-widget h3{color:#d5e0e4}
+.launcher-widget h3::before{content:"✦ ";color:#d7b96c}
+.widget-link{
+  border-color:rgba(165,205,178,.2);
+  color:#c6d5cc;
+  background:linear-gradient(90deg,rgba(31,77,48,.3),rgba(20,31,38,.88));
+}
+.widget-link:hover{color:#fff;background:linear-gradient(90deg,rgba(169,44,58,.45),rgba(25,39,46,.94))}
+.activity-icon{color:#d6e4ea;background:#263b45}
+.bar-track i.has-value{background:#b83b48}
+.mini-stats strong span{color:#6dc28a}
+.featured-series{background:linear-gradient(135deg,rgba(20,38,32,.86),rgba(13,23,31,.9))}
+.launcher-art{
+  filter:saturate(.9) contrast(1.05);
+}
+.launcher-art:after{
+  background:
+    linear-gradient(180deg,rgba(5,12,18,.16),transparent 42%,rgba(5,10,15,.7)),
+    linear-gradient(90deg,rgba(5,10,15,.94),rgba(5,10,15,.5) 38%,rgba(5,10,15,.04) 76%);
+}
+.hero-kicker::after{
+  content:"❄ FESTAS DE FIM DE ANO · COPA DE NATAL";
+  display:inline-flex;
+  align-items:center;
+  margin-left:12px;
+  padding:5px 9px;
+  border:1px solid rgba(72,166,100,.35);
+  border-radius:3px;
+  color:#e2d5af;
+  background:linear-gradient(90deg,rgba(39,102,62,.72),rgba(128,36,47,.82));
+  font-size:8px;
+  font-weight:900;
+  letter-spacing:.07em;
+  box-shadow:0 2px 14px rgba(25,80,47,.13);
+}
+.hero-session{padding:9px 14px;border:1px solid rgba(203,219,229,.2);border-radius:30px;background:rgba(7,14,20,.5);backdrop-filter:blur(12px)}
+.session-light{background:#57bd7c;box-shadow:0 0 9px rgba(87,189,124,.65)}
+.hero-session b{color:#f0f5f6}
+.hero-session small{color:#c5d3d9}
+.hero-action-row .play-button{border:1px solid rgba(255,255,255,.22)}
+.hero-secondary{color:#dce5e9}
+.profile-hero{
+  background:
+    linear-gradient(90deg,rgba(7,13,18,.96),rgba(7,13,18,.58)),
+    url('../assets/historia/assetto.jpg') center/cover;
+}
+.profile-hero img{border-color:#bd3542;box-shadow:0 0 18px rgba(195,51,64,.2)}
+.profile-rating strong{color:#f5f8fb}
+.data-table th{color:#c5d2d9;background:#14212a}
+.data-table td{border-color:rgba(180,205,219,.1)}
+.data-table tr:hover td{background:rgba(197,51,64,.055)}
+.position.podium{color:#e4c36f}
+.license{color:#fff;background:#a83240}
+.filter-field,.filter-search,.filter-menu-trigger{
+  border-color:rgba(176,204,218,.18);
+  background:#101b24;
+}
+.filter-field input,.filter-field select,.filter-search input{color:#edf3f7}
+.filter-field:focus-within,.filter-search:focus-within{border-color:#c44753;box-shadow:0 0 0 3px rgba(195,51,64,.1)}
+.filter-menu-popover{border-color:rgba(176,204,218,.2);background:#111d27;box-shadow:0 20px 50px rgba(0,0,0,.5)}
+.filter-menu-popover button:hover,.filter-menu-popover button[aria-selected=true]{background:rgba(195,51,64,.14)}
+.empty-state,.guest-card{color:#b2c0c8}
+.empty-state p,.guest-card p{color:#9aaab4}
+.skeleton{background:linear-gradient(90deg,#15222b,#253541,#15222b)}
+.toast,.modal,.drawer,.command-palette{
+  border-color:rgba(182,207,220,.2);
+}
+.drawer,.command-palette{background:#0c151e}
+.drawer-backdrop{background:rgba(1,5,8,.74);backdrop-filter:blur(5px)}
+.notification-filters button.active{
+  color:#fff;border-color:rgba(202,62,73,.55);background:rgba(195,51,64,.18)
+}
+.notification-card{background:linear-gradient(125deg,rgba(18,29,38,.92),rgba(11,18,25,.92))}
+.notification-card.is-unread{border-left-color:#c33a47;background:linear-gradient(110deg,rgba(126,35,48,.16),rgba(15,24,31,.94))}
+.notification-type{color:#d5e0e5;background:rgba(184,209,221,.1)}
+.notification-unread-dot{background:#d14550}
+.notification-card-actions a{color:#e17a80}
+.notification-preference-row input{accent-color:#c33a47}
+.setup-local-path,.setup-local-path,.publisher-analysis,.publisher-advanced,
+.publisher-drop,.publisher-selection-count,.admin-library-toolbar>label{
+  border-color:rgba(174,204,218,.18);
+}
+.setup-local-path,.publisher-analysis,.publisher-advanced{background:rgba(12,21,29,.9)}
+.setup-field input,.setup-field select,.setup-field textarea,
+.publisher-fields input,.publisher-fields select,.publisher-fields textarea,
+.race-requirement-builder>label input,.race-requirement-builder>label select{
+  border-color:rgba(174,204,218,.2);
+  color:#edf3f6;
+  background:#0b151e;
+}
+.setup-field input:focus,.setup-field select:focus,.setup-field textarea:focus,
+.publisher-fields input:focus,.publisher-fields select:focus,.publisher-fields textarea:focus{
+  border-color:#ca4651;box-shadow:0 0 0 3px rgba(195,51,64,.1)
+}
+.setup-panel-heading>div>span,.publisher-intro>span{color:#d45a62}
+.setup-publish-button{box-shadow:0 6px 20px rgba(185,45,58,.15)}
+.shared-setup-card{background:linear-gradient(145deg,#14212a,#0e171f)}
+.shared-setup-tags span{color:#c1ccd3;background:rgba(190,211,223,.1)}
+.shared-setup-footer{border-color:rgba(180,205,219,.12)}
+.content-admin-head{background:radial-gradient(circle at 88% 0,rgba(195,51,64,.13),transparent 30%),linear-gradient(120deg,#17252e,#0c141b 70%)}
+.content-admin-tabs{background:#0b151e}
+.content-admin-tabs button.active:after{background:#c13b48}
+.content-admin-tabs button.active{color:#f4f7fa}
+.content-admin-tabs button:after{background:#c13b48}
+.content-admin-tabs button i.ready{background:#54b97a;box-shadow:0 0 9px rgba(84,185,122,.5)}
+.content-admin-head span,.admin-page-title>div>span{color:#d66c72}
+.admin-package-row:hover{border-color:rgba(195,51,64,.4);background:#14222a}
+.admin-package-row>div:nth-child(2)>span{color:#d4777d}
+.publisher-wizard{border-color:rgba(195,51,64,.3);background:#0e1820}
+.publisher-wizard>header{background:linear-gradient(110deg,#281a21,#101a22)}
+.publisher-wizard>header span,.publisher-intro>span{color:#d56870}
+.publisher-steps li.active b,.publisher-steps li.complete b{border-color:rgba(195,51,64,.55);color:#fff;background:rgba(195,51,64,.18)}
+.publisher-steps li.complete:after{background:rgba(195,51,64,.6)}
+.publisher-drop:hover:not(:disabled){border-color:#cf515b;background:rgba(195,51,64,.09)}
+.publisher-analysis>div>i{color:#edfff1;background:#4aaa69}
+.publisher-selection-count{color:#e17b82}
+.publisher-actions{background:#0a141d}
+.publisher-dependencies label:has(input:checked),.race-package-picker>div label:has(input:checked){border-color:rgba(195,51,64,.55);background:rgba(195,51,64,.09)}
+.publisher-dependencies input,.race-package-picker>div input{accent-color:#c33a47}
+.server-pill.ready{color:#9be0b1;background:rgba(67,167,101,.13)}
+.server-pill.ready:before{background:#52ba78}
+.server-visual{border-color:rgba(195,51,64,.25);background:linear-gradient(120deg,#241b22,#0e1920)}
+.server-visual>i{color:#e9b8bd;background:rgba(195,51,64,.16)}
+.server-visual small{color:#9aabb2}
+.server-visual em.online{color:#6dc58a}
+.server-security-note{border-left-color:#bd3c49;background:rgba(195,51,64,.06)}
+.race-readiness.ready{border-color:rgba(70,173,105,.35);background:rgba(70,173,105,.08)}
+.race-readiness.ready>i{color:#91dfaa;background:rgba(70,173,105,.18)}
+.form-message.success,.status-success{color:#84d9a1}
+.status-error,.form-message.error{color:#ed7e86}
+
+/* Login and auxiliary BSR pages share the same seasonal color language. */
+.login{
+  border-color:rgba(180,207,221,.2);
+  background:linear-gradient(145deg,rgba(19,31,40,.97),rgba(9,16,23,.97));
+  box-shadow:0 35px 100px rgba(0,0,0,.62),0 0 35px rgba(47,104,66,.08);
+}
+.background{filter:saturate(.86) contrast(1.05)}
+.background:after{border-top:2px solid #c33a47;box-shadow:inset 0 3px 20px rgba(55,136,78,.12)}
+.eyebrow{color:#e07a7e}
+.steam,.login .steam{
+  color:#fff;background:linear-gradient(135deg,#a82a38,#d34750);
+  box-shadow:0 10px 28px rgba(195,51,64,.22)
+}
+.steam:hover{background:linear-gradient(135deg,#c33a47,#e15760)}
+.notes i{color:#62b982}
+.login .back{color:#c1cdd4}
+body.holiday-theme>main:not(.login){
+  border-color:rgba(177,205,218,.18);
+  background:linear-gradient(145deg,#15212a,#0d171f);
+  box-shadow:0 22px 70px rgba(0,0,0,.42);
+}
+body.holiday-theme>main .eyebrow{color:#d66b74}
+body.holiday-theme>main a{color:#e08a8e}
+body.holiday-theme>main .button{
+  color:#fff;background:linear-gradient(135deg,#a82a38,#d34750)
+}
+
+/* Keep the snow and seasonal trim restrained on narrow launchers. */
+@media(max-width:1050px){
+  .launcher-header{padding-inline:17px;gap:14px}
+  .nav-item{padding-inline:9px}
+}
+@media(max-width:760px){
+  .launcher-header{min-height:68px;gap:10px}
+  .nav-item::before{display:none}
+  .hero-kicker::after{margin:8px 0 0}
+  .launcher-footer::after{font-size:6px;letter-spacing:.1em}
+}
+@media(max-width:560px){
+  .launcher-header{padding-inline:12px}
+  .brand b{font-size:16px}
+  .topbar-tools{gap:4px}
+  .tool-button{width:30px;height:30px}
+  .launcher-footer{padding-bottom:30px}
+  .launcher-footer::after{width:100%;text-align:center}
+  body.holiday-theme::before{opacity:.2}
+  body.holiday-theme::after{opacity:.12}
+}
+
+/* Match the reference's edge-to-edge desktop cockpit layout. */
+body.holiday-launcher{padding:24px 0 0}
+body.holiday-launcher .window-bar{height:24px}
+body.holiday-launcher .boot-screen{inset:24px 0 0}
+body.holiday-launcher .app-shell{
+  max-width:none;
+  min-height:calc(100vh - 24px);
+  margin:0;
+  border-left:0;
+  border-right:0;
+  border-bottom:0;
+  border-radius:0;
+}
+body.holiday-launcher .launcher-header{min-height:64px}
+body.holiday-launcher .launcher-home{min-height:610px}
+body.holiday-launcher .hero-kicker{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+}
+body.holiday-launcher .hero-kicker::after{margin-left:8px}
+@media(max-width:1050px){
+  body.holiday-launcher .launcher-home{min-height:590px}
+}
+@media(max-width:760px){
+  body.holiday-launcher{padding-top:24px}
+  body.holiday-launcher .app-shell{min-height:calc(100vh - 24px)}
+  body.holiday-launcher .launcher-home{min-height:650px}
+}
+
+/* Seasonal motion refinement: visible snowfall and independently phased light strings. */
+body.holiday-theme::before,
+body.holiday-theme::after{
+  inset:0;
+  background-repeat:repeat;
+  will-change:background-position;
+}
+body.holiday-theme::before{
+  opacity:.44;
+  background-image:
+    radial-gradient(2.4px 2.4px at 18px 38px,rgba(255,255,255,.98) 98%,transparent),
+    radial-gradient(1.7px 1.7px at 91px 127px,rgba(232,245,255,.9) 98%,transparent),
+    radial-gradient(3px 3px at 168px 68px,rgba(255,255,255,.96) 98%,transparent),
+    radial-gradient(1.5px 1.5px at 127px 192px,rgba(225,239,250,.85) 98%,transparent),
+    radial-gradient(2px 2px at 63px 213px,rgba(255,255,255,.9) 98%,transparent),
+    radial-gradient(1.4px 1.4px at 198px 178px,rgba(232,245,255,.8) 98%,transparent);
+  background-size:220px 230px,280px 260px,340px 310px,190px 210px,400px 360px,250px 290px;
+  background-position:0 0,0 0,0 0,0 0,0 0,0 0;
+  animation:bsr-snow-fall-front 16s linear infinite;
+}
+body.holiday-theme::after{
+  opacity:.31;
+  background-image:
+    radial-gradient(1.2px 1.2px at 38px 76px,rgba(255,255,255,.94) 98%,transparent),
+    radial-gradient(2px 2px at 156px 22px,rgba(231,243,255,.9) 98%,transparent),
+    radial-gradient(1.3px 1.3px at 206px 148px,rgba(255,255,255,.88) 98%,transparent),
+    radial-gradient(2.2px 2.2px at 76px 164px,rgba(255,255,255,.88) 98%,transparent),
+    radial-gradient(1px 1px at 239px 90px,rgba(224,240,252,.8) 98%,transparent);
+  background-size:270px 190px,330px 280px,390px 320px,230px 250px,440px 370px;
+  background-position:0 0,0 0,0 0,0 0,0 0;
+  animation:bsr-snow-fall-back 25s linear infinite;
+}
+@keyframes bsr-snow-fall-front{
+  to{background-position:220px 230px,-280px 260px,340px 310px,-190px 210px,400px 360px,-250px 290px}
+}
+@keyframes bsr-snow-fall-back{
+  to{background-position:-270px 190px,330px 280px,-390px 320px,230px 250px,-440px 370px}
+}
+
+/* The red, warm-white and evergreen LEDs now twinkle in staggered rhythms. */
+.launcher-header::after{
+  opacity:.92;
+  animation:bsr-garland-twinkle 2.35s steps(1,end) infinite;
+}
+@keyframes bsr-garland-twinkle{
+  0%,100%{opacity:.92;filter:drop-shadow(0 0 3px rgba(221,66,78,.35)) brightness(.9)}
+  17%{opacity:.68;filter:drop-shadow(0 0 2px rgba(221,66,78,.18)) brightness(.72)}
+  34%{opacity:1;filter:drop-shadow(0 0 8px rgba(221,66,78,.72)) brightness(1.25)}
+  52%{opacity:.78;filter:drop-shadow(0 0 4px rgba(229,201,121,.52)) brightness(.86)}
+  71%{opacity:1;filter:drop-shadow(0 0 9px rgba(74,168,111,.62)) brightness(1.3)}
+  86%{opacity:.72;filter:drop-shadow(0 0 3px rgba(74,168,111,.25)) brightness(.78)}
+}
+.widget-body::before{
+  animation:bsr-widget-lights 1.85s ease-in-out infinite;
+}
+@keyframes bsr-widget-lights{
+  0%,100%{opacity:.72;filter:drop-shadow(0 0 2px rgba(224,74,83,.25)) brightness(.82)}
+  28%{opacity:1;filter:drop-shadow(0 0 8px rgba(224,74,83,.78)) brightness(1.35)}
+  49%{opacity:.62;filter:drop-shadow(0 0 2px rgba(230,201,121,.2)) brightness(.72)}
+  68%{opacity:1;filter:drop-shadow(0 0 9px rgba(78,178,117,.72)) brightness(1.4)}
+  83%{opacity:.78;filter:drop-shadow(0 0 4px rgba(230,201,121,.46)) brightness(.9)}
+}
+body.holiday-theme .session-light{
+  animation:bsr-status-sparkle 1.8s ease-in-out infinite;
+}
+@keyframes bsr-status-sparkle{
+  0%,100%{opacity:.72;box-shadow:0 0 3px rgba(87,189,124,.32)}
+  50%{opacity:1;box-shadow:0 0 12px rgba(87,189,124,.95),0 0 20px rgba(87,189,124,.35)}
+}
+@media(prefers-reduced-motion:reduce){
+  body.holiday-theme::before,
+  body.holiday-theme::after,
+  .launcher-header::after,
+  .widget-body::before,
+  body.holiday-theme .session-light{
+    animation:none!important;
+    will-change:auto;
+  }
+}
+
+/* BSR Christmas cockpit: richer RGB LED trim, warm festive highlights and animated light reflections. */
+body.holiday-launcher .app-shell{
+  position:relative;
+  isolation:isolate;
+  border-top:1px solid rgba(207,68,78,.42);
+  box-shadow:0 24px 82px rgba(0,0,0,.62),
+    0 0 0 1px rgba(45,124,73,.12),
+    0 0 26px rgba(194,45,60,.10),
+    inset 0 1px 0 rgba(255,255,255,.035);
+  animation:bsr-cockpit-led-breathe 8s ease-in-out infinite;
+}
+@keyframes bsr-cockpit-led-breathe{
+  0%,100%{box-shadow:0 24px 82px rgba(0,0,0,.62),0 0 0 1px rgba(45,124,73,.14),0 0 24px rgba(194,45,60,.09),inset 0 1px 0 rgba(255,255,255,.035)}
+  33%{box-shadow:0 24px 82px rgba(0,0,0,.62),0 0 0 1px rgba(202,55,67,.22),0 0 34px rgba(194,45,60,.16),inset 0 1px 0 rgba(255,255,255,.045)}
+  66%{box-shadow:0 24px 82px rgba(0,0,0,.62),0 0 0 1px rgba(56,151,91,.22),0 0 32px rgba(55,151,91,.13),inset 0 1px 0 rgba(255,255,255,.04)}
+}
+
+/* A fuller RGB light string across the cockpit header. */
+.launcher-header{
+  border-top:1px solid rgba(75,153,94,.28);
+  box-shadow:inset 0 8px 18px rgba(35,89,51,.08),0 5px 24px rgba(0,0,0,.16);
+}
+.launcher-header::after{
+  top:4px;
+  height:8px;
+  background-image:
+    radial-gradient(circle at 50% 50%,#fff4d7 0 1px,rgba(229,201,121,.95) 1.5px,transparent 4px),
+    radial-gradient(circle at 50% 50%,#ffe7e7 0 1px,#e14a57 1.7px,transparent 4.5px),
+    radial-gradient(circle at 50% 50%,#eaffef 0 1px,#50bd78 1.7px,transparent 4.5px),
+    radial-gradient(circle at 50% 50%,#e7f4ff 0 1px,#75bde8 1.6px,transparent 4.2px);
+  background-size:68px 8px,78px 8px,84px 8px,92px 8px;
+  background-position:0 0,17px 0,39px 0,57px 0;
+  background-repeat:repeat-x;
+  animation:bsr-garland-twinkle 2.35s steps(1,end) infinite,bsr-led-color-dance 5.6s linear infinite;
+}
+@keyframes bsr-led-color-dance{
+  0%,100%{background-position:0 0,17px 0,39px 0,57px 0}
+  25%{background-position:17px 0,39px 0,57px 0,0 0}
+  50%{background-position:39px 0,57px 0,0 0,17px 0}
+  75%{background-position:57px 0,0 0,17px 0,39px 0}
+}
+
+/* Second row of tiny LEDs along the footer, like the edge of a decorated pit wall. */
+.launcher-footer{
+  border-top-color:rgba(89,153,102,.24);
+  box-shadow:inset 0 10px 22px rgba(45,104,60,.06);
+}
+.launcher-footer::before{
+  content:"";
+  position:absolute;
+  left:0;right:0;top:0;height:7px;
+  pointer-events:none;
+  background-image:
+    radial-gradient(circle,#e6c879 0 1.5px,rgba(230,200,121,.22) 2px,transparent 5px),
+    radial-gradient(circle,#d94755 0 1.7px,rgba(217,71,85,.2) 2px,transparent 5px),
+    radial-gradient(circle,#52b878 0 1.7px,rgba(82,184,120,.2) 2px,transparent 5px);
+  background-size:64px 7px,76px 7px,88px 7px;
+  background-position:0 0,22px 0,44px 0;
+  background-repeat:repeat-x;
+  filter:drop-shadow(0 0 5px rgba(220,66,79,.45));
+  animation:bsr-footer-leds 3.2s ease-in-out infinite;
+}
+@keyframes bsr-footer-leds{
+  0%,100%{opacity:.55;filter:drop-shadow(0 0 2px rgba(220,66,79,.22)) brightness(.85)}
+  28%{opacity:1;filter:drop-shadow(0 0 7px rgba(220,66,79,.65)) brightness(1.25)}
+  53%{opacity:.68;filter:drop-shadow(0 0 3px rgba(230,200,121,.35)) brightness(.9)}
+  76%{opacity:1;filter:drop-shadow(0 0 8px rgba(82,184,120,.62)) brightness(1.3)}
+}
+
+/* Frosted glass panels get a subtle colored LED rim, brighter on hover/focus. */
+.panel,.stat-card,.race-card,.champ-card,.shared-setup-card,
+.setup-publish-panel,.setup-library-panel,.notification-card,
+.profile-hero,.race-filter-panel,.content-admin-hub,.publisher-wizard{
+  box-shadow:0 14px 38px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.035);
+  transition:border-color .25s ease,box-shadow .25s ease,transform .25s ease;
+}
+.panel:hover,.stat-card:hover,.race-card:hover,.champ-card:hover,
+.shared-setup-card:hover,.setup-publish-panel:hover,.setup-library-panel:hover,
+.notification-card:hover,.panel:focus-within,.setup-publish-panel:focus-within{
+  border-color:rgba(194,67,79,.52);
+  box-shadow:0 18px 42px rgba(0,0,0,.3),
+    0 0 0 1px rgba(194,67,79,.12),
+    0 0 22px rgba(194,67,79,.10),
+    inset 0 1px 0 rgba(255,255,255,.045);
+}
+.stat-card:nth-child(3n+2):hover,.champ-card:nth-child(3n+2):hover{
+  border-color:rgba(74,173,111,.58);
+  box-shadow:0 18px 42px rgba(0,0,0,.3),0 0 24px rgba(74,173,111,.14);
+}
+.stat-card:nth-child(3n):hover,.champ-card:nth-child(3n):hover{
+  border-color:rgba(224,194,120,.58);
+  box-shadow:0 18px 42px rgba(0,0,0,.3),0 0 24px rgba(224,194,120,.13);
+}
+
+/* A moving reflection crosses primary actions like a strip of polished LED. */
+.button.primary,.play-button,.auth-button,.setup-publish-button,.steam{
+  background-size:220% 100%;
+  background-position:100% 50%;
+  background-image:linear-gradient(110deg,#9f2634 0%,#c73b49 34%,#e05b60 48%,#b82e3d 64%,#8f202e 100%);
+  animation:bsr-button-led-sheen 6.5s ease-in-out infinite;
+  box-shadow:0 7px 24px rgba(194,45,60,.22),0 0 12px rgba(194,45,60,.10),inset 0 1px 0 rgba(255,255,255,.18);
+}
+@keyframes bsr-button-led-sheen{
+  0%,72%,100%{background-position:100% 50%;filter:brightness(1)}
+  36%{background-position:0% 50%;filter:brightness(1.13)}
+}
+.button.primary:hover,.play-button:hover,.auth-button:hover,.setup-publish-button:hover,.steam:hover{
+  filter:brightness(1.18);
+  box-shadow:0 8px 28px rgba(202,51,67,.34),0 0 18px rgba(202,51,67,.2),inset 0 1px 0 rgba(255,255,255,.22);
+}
+
+/* Navigation receives an illuminated racing-line edge and a warm active halo. */
+.nav-item.active{
+  box-shadow:0 4px 18px rgba(185,42,56,.28),0 0 14px rgba(195,51,64,.14),inset 0 1px rgba(255,255,255,.18);
+  animation:bsr-nav-halo 4s ease-in-out infinite;
+}
+@keyframes bsr-nav-halo{
+  0%,100%{filter:brightness(1);box-shadow:0 4px 16px rgba(185,42,56,.2),0 0 7px rgba(195,51,64,.08),inset 0 1px rgba(255,255,255,.15)}
+  50%{filter:brightness(1.12);box-shadow:0 4px 22px rgba(185,42,56,.34),0 0 18px rgba(195,51,64,.22),inset 0 1px rgba(255,255,255,.22)}
+}
+
+/* Small sparkling accents on the Christmas title and dashboard status. */
+.hero-kicker::after{
+  box-shadow:0 2px 14px rgba(25,80,47,.18),0 0 13px rgba(207,59,70,.12);
+  animation:bsr-holiday-badge-glow 4.5s ease-in-out infinite;
+}
+@keyframes bsr-holiday-badge-glow{
+  0%,100%{filter:brightness(.96);box-shadow:0 0 7px rgba(49,142,79,.12),0 0 7px rgba(190,48,61,.08)}
+  50%{filter:brightness(1.18);box-shadow:0 0 16px rgba(49,142,79,.24),0 0 18px rgba(190,48,61,.2)}
+}
+.launcher-widget h3::before{
+  text-shadow:0 0 7px rgba(230,200,121,.62),0 0 14px rgba(230,200,121,.28);
+  animation:bsr-star-spark 2.8s ease-in-out infinite;
+}
+@keyframes bsr-star-spark{
+  0%,100%{opacity:.72;transform:scale(.94)}
+  50%{opacity:1;transform:scale(1.12);text-shadow:0 0 10px rgba(230,200,121,.9),0 0 20px rgba(230,200,121,.4)}
+}
+
+@media(prefers-reduced-motion:reduce){
+  body.holiday-launcher .app-shell,.launcher-header::after,.launcher-footer::before,
+  .button.primary,.play-button,.auth-button,.setup-publish-button,.steam,
+  .nav-item.active,.hero-kicker::after,.launcher-widget h3::before{
+    animation:none!important;filter:none!important;transition:none!important;
+  }
+}

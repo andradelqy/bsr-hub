@@ -9,7 +9,9 @@
     dashboard: ['CENTRAL DO PILOTO','Início'],
     races: ['COMPETIÇÃO','Corridas'],
     championships: ['TEMPORADAS','Campeonatos'],
+    notifications: ['CENTRAL DO PILOTO','Notificações'],
     content: ['BIBLIOTECA','Conteúdo'],
+    setups: ['GARAGEM DA COMUNIDADE','Setups compartilhados'],
     standings: ['RANKING BSR','Classificação'],
     career: ['PERFIL DO PILOTO','Minha carreira'],
     stewarding: ['DIREÇÃO DE PROVA','Central esportiva'],
@@ -21,12 +23,90 @@
   let hasRenderedRoute = false;
   let departure;
 
+  window.electronAPI?.updater?.onStatus(status => {
+    if (status?.type === 'error') {
+      console.warn('[BSR Updater] Verificação/transferência indisponível:', status.message || 'erro não identificado');
+    }
+  });
+
   async function syncTelemetrySession() {
     if (!window.electronAPI?.telemetry?.setSession || !window.BSR_API?.readSession) return;
     const session = window.BSR_API.readSession();
     const token = session?.kind === 'driver' ? session.sessionToken : '';
     try { await window.electronAPI.telemetry.setSession(token); }
     catch (error) { console.warn('[BSR Telemetry] Não foi possível sincronizar a sessão:', error.message); }
+  }
+
+  let notificationPollTimer = null;
+  let contentAuditAt = 0;
+  let contentAuditRunning = false;
+
+  async function pollNotifications() {
+    if (!window.BSR_API?.readSession) return;
+    await B.loadNotifications(true);
+    await B.loadNotificationPreferences(false);
+    await B.syncNativeNotifications();
+    updateAccount();
+    C.renderNav(B.state.route);
+    if (B.state.route === 'notifications') V.routes.notifications();
+  }
+
+  async function auditMandatoryContent() {
+    if (contentAuditRunning || !window.electronAPI?.content?.status || !B.state.driver || !B.state.races.length) return;
+    if (Date.now() - contentAuditAt < 5 * 60 * 1000) return;
+    contentAuditRunning = true;
+    contentAuditAt = Date.now();
+    try {
+      const candidates = B.upcomingRaces().filter(race => ['open','upcoming'].includes(race.statusKey)).slice(0, 8);
+      for (const race of candidates) {
+        if (race.requiresRegistration) {
+          const reservations = await B.loadReservations(race.id).catch(() => []);
+          if (!reservations.some(item => item.isMine)) continue;
+        }
+        const packages = await window.BSR_API.getRaceRequirements(race.id).catch(() => []);
+        if (!packages.length) continue;
+        const local = await window.electronAPI.content.status(packages);
+        for (const item of packages) {
+          const status = local?.statuses?.[item.slug];
+          if (!status?.installed || !status.updateAvailable) continue;
+          await window.electronAPI.notifications?.notifyLocal?.({
+            id:`content:update:${race.id}:${item.slug}:${item.version}`,
+            type:'content',
+            title:'Conteúdo obrigatório desatualizado',
+            body:`${item.name || item.slug} precisa da versão ${item.version} para ${race.title}.`,
+            actionUrl:'#/races'
+          }).catch(() => {});
+        }
+      }
+    } catch (error) {
+      console.warn('[BSR Content Notifications] Verificação adiada:', error.message || error);
+    } finally { contentAuditRunning = false; }
+  }
+
+  function startNotificationServices() {
+    B.on('notifications', () => {
+      updateAccount();
+      C.renderNav(B.state.route);
+    });
+    if (notificationPollTimer) clearInterval(notificationPollTimer);
+    notificationPollTimer = setInterval(() => {
+      pollNotifications().catch(error => console.warn('[BSR Notifications] Sincronização adiada:', error.message || error));
+      auditMandatoryContent();
+    }, 60 * 1000);
+    window.electronAPI?.notifications?.onOpen?.(openNotifications);
+    window.electronAPI?.notifications?.onChanged?.(items => {
+      B.state.localNotifications = Array.isArray(items) ? items : [];
+      B.loadNotifications(false).then(() => {
+        updateAccount();
+        C.renderNav(B.state.route);
+        if (B.state.route === 'notifications') V.routes.notifications();
+      }).catch(() => {});
+    });
+    window.addEventListener('focus', () => {
+      pollNotifications().catch(() => {});
+      auditMandatoryContent();
+    });
+    setTimeout(() => auditMandatoryContent(), 12000);
   }
 
   function currentRoute() {
@@ -114,7 +194,7 @@
       document.getElementById('accountAvatar').src = driver ? B.avatar(driver) : 'assets/foto/favicon.png';
       document.getElementById('accountName').textContent = driver?.name || B.state.admin?.username || 'Administrador BSR';
     }
-    document.getElementById('notificationDot').classList.toggle('is-hidden', !B.state.notifications.some(item => !item.seen));
+    document.getElementById('notificationDot').classList.toggle('is-hidden', !B.state.notifications.some(item => !item.read));
   }
 
   function openAccountMenu() {
@@ -141,8 +221,7 @@
   }
 
   function openNotifications() {
-    const items = B.state.notifications;
-    C.openModal('Notificações', items.length ? `<div class="history-list">${items.map(item => `<div class="history-row"><span>${B.formatDate(new Date(item.timestamp?.iso || item.createdAt))}</span><div><b>${B.escape(item.title || 'BSR')}</b><small>${B.escape(item.message || '')}</small></div><strong>›</strong></div>`).join('')}</div>` : C.empty('Tudo limpo','Nenhuma notificação nova.'), null);
+    location.hash = '#/notifications';
   }
 
   async function sync() {
@@ -166,6 +245,7 @@
     await B.bootstrap();
     await syncTelemetrySession();
     updateConnection(); updateAccount(); await route();
+    startNotificationServices();
     const hero = document.querySelector('.launcher-art');
     if (hero) {
       const image = new Image();

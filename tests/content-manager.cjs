@@ -5,6 +5,7 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const {
   BSRContentManager,
+  registerContentManager,
   sanitizePackageMetadata,
   validateArchiveEntry,
   validateZipEntry,
@@ -15,6 +16,8 @@ const {
   parseSteamLibraries,
   updateIniSections,
   setIniValue,
+  readIniValue,
+  removeIniValue,
   cleanSessionToken,
   detectArchiveFormat,
   extractZipArchive,
@@ -126,6 +129,12 @@ assert.match(replayAutosaveIni, /RACE=2/);
 assert.match(replayAutosaveIni, /QUALIFY=1/);
 assert.match(replayAutosaveIni, /OTHERS=1/);
 assert.match(replayAutosaveIni, /MIN_TIME_SECONDS=30/);
+assert.equal(readIniValue(replayAutosaveSource, 'AUTOSAVE', 'ENABLED'), '0');
+assert.equal(readIniValue(replayAutosaveSource, 'AUTOSAVE', 'RACE'), '2');
+const withoutAutosaveKey = removeIniValue(replayAutosaveSource, 'AUTOSAVE', 'ENABLED');
+assert.doesNotMatch(withoutAutosaveKey, /ENABLED=/);
+assert.match(withoutAutosaveKey, /RACE=2/);
+assert.match(withoutAutosaveKey, /QUALIFY=1/);
 const correctedJoinIni = updateIniSections('[RACE]\r\nMODEL=old_car\r\nTRACK=rt_daytona\r\nCONFIG_TRACK=sportscar_m4x\r\n\r\n[REMOTE]\r\nSERVER_PORT=8847', {
   RACE:{ MODEL:'urd_radical_sr10xxr_2023', SKIN:'default', TRACK:'zw_midohio', CONFIG_TRACK:'c', CARS:1 },
   REMOTE:{ SERVER_PORT:9847, SERVER_HTTP_PORT:8847, REQUESTED_CAR:'urd_radical_sr10xxr_2023', ACTIVE:1 }
@@ -237,6 +246,18 @@ assert.doesNotMatch(preload, /writeFile|readFile|exec|spawn/, 'renderer must not
     assert.match(gameplayUpdated, /\[OPTIONS\]\r\nUSE_MPH=0/);
     assert.equal(gameplayUpdated, gameplayOriginal, 'an already-enabled Python setting must not be rewritten');
 
+    const telemetrySessionPath = path.join(replayCfgDirectory, 'bsr_telemetry_session.json');
+    fs.writeFileSync(telemetrySessionPath, JSON.stringify({ sessionId:'opt-out-test' }));
+    const disabledTelemetry = await replayManager.disableTelemetry();
+    assert.equal(disabledTelemetry.enabled, false);
+    assert.equal(replayManager.telemetryConsent, false);
+    assert.equal(fs.readFileSync(replayIniPath, 'utf8'), replayOriginal, 'opting out must restore the original replay/autosave settings');
+    assert.equal(fs.readFileSync(pythonIniPath, 'utf8'), pythonOriginal, 'opting out must remove only the BSR Python app setting');
+    assert.equal(fs.readFileSync(gameplayIniPath, 'utf8'), gameplayOriginal, 'opting out must preserve a Python setting that was already enabled by the player');
+    assert.equal(fs.existsSync(telemetrySessionPath), false, 'opting out must remove the pending BSR session metadata');
+    assert.equal(fs.existsSync(replayIniPath + '.bsr-backup'), false, 'restored replay settings must establish a fresh backup baseline');
+    assert.equal(fs.existsSync(telemetryAppPath), true, 'the BSR app payload remains installed but is inactive without its INI activation entry');
+
     const mismatchPkg = sanitizePackageMetadata({ ...pkg, objectId:'size123', slug:'size-mismatch', sizeBytes:archive.length - 7 });
     const downloadManager = new BSRContentManager({
       app:{ getPath:name => name === 'userData' ? path.join(root, 'download-state') : documents }, dialog:{}, BrowserWindow:{},
@@ -345,7 +366,40 @@ assert.doesNotMatch(preload, /writeFile|readFile|exec|spawn/, 'renderer must not
 
     await manager.uninstall(pkg.slug, true);
     assert.equal(fs.readFileSync(path.join(gamePath, 'content', 'cars', 'bsr_test_car', 'data.acd'), 'utf8'), 'original', 'uninstall must restore overwritten files');
-    console.log('Content manager security and install/uninstall checks passed.');
+
+    const originalInitialize = BSRContentManager.prototype.initialize;
+    let initializeAttempts = 0;
+    let optOutCallbackCount = 0;
+    BSRContentManager.prototype.initialize = async function () {
+      initializeAttempts += 1;
+      if (this.telemetryConsent) {
+        throw Object.assign(new Error('UAC recusado no teste'), { code:'BSR_ELEVATION_DENIED' });
+      }
+      return { initialized:true, telemetry:false };
+    };
+    try {
+      const handlers = {};
+      const trustedWindow = { webContents:{} };
+      const fallbackManager = registerContentManager({
+        app:{ getPath:name => path.join(root, 'uac-fallback', name) },
+        dialog:{ showMessageBox:async () => ({ response:0 }) },
+        net:{},
+        BrowserWindow:{},
+        ipcMain:{ handle:(name, handler) => { handlers[name] = handler; } },
+        getMainWindow:() => trustedWindow,
+        telemetryConsent:true,
+        onTelemetryDisabled:async () => { optOutCallbackCount += 1; }
+      });
+      const fallbackResult = await handlers['content:initialize']({ sender:trustedWindow.webContents });
+      assert.deepEqual(fallbackResult, { initialized:true, telemetry:false }, 'the original operation must retry without telemetry after UAC refusal');
+      assert.equal(initializeAttempts, 2, 'the failed telemetry setup must be retried exactly once without opt-in');
+      assert.equal(fallbackManager.telemetryConsent, false);
+      assert.equal(optOutCallbackCount, 1, 'the launcher must persist opt-out and stop the uploader when setup fails');
+    } finally {
+      BSRContentManager.prototype.initialize = originalInitialize;
+    }
+
+    console.log('Content manager security, install/uninstall and telemetry opt-out fallback checks passed.');
   } finally {
     fs.rmSync(root, { recursive:true, force:true });
   }

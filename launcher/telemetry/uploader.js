@@ -81,6 +81,7 @@ class BsrTelemetryUploader {
     this.userData = options.userData || process.cwd();
     this.intervalMs = Number(options.intervalMs || 12000);
     this.chunkBytes = Number(options.chunkBytes || CHUNK_BYTES);
+    this.notBeforeMs = Math.max(0, Number(options.notBeforeMs || 0));
     this.sessionToken = '';
     this.timer = null;
     this.processing = new Set();
@@ -178,7 +179,7 @@ class BsrTelemetryUploader {
     if (this.processing.has(filePath)) return;
     const stat = await fsp.stat(filePath);
     const identity = fileIdentity(filePath, stat);
-    if (this._isUploaded(identity) || !(await this._isStable(filePath, stat))) return;
+    if ((this.notBeforeMs && stat.mtimeMs < this.notBeforeMs) || this._isUploaded(identity) || !(await this._isStable(filePath, stat))) return;
     this.processing.add(filePath);
     try {
       const text = await fsp.readFile(filePath, 'utf8');
@@ -199,7 +200,7 @@ class BsrTelemetryUploader {
     if (this.processing.has(filePath)) return;
     const stat = await fsp.stat(filePath);
     const identity = fileIdentity(filePath, stat);
-    if (this._isUploaded(identity) || !(await this._isStable(filePath, stat))) return;
+    if ((this.notBeforeMs && stat.mtimeMs < this.notBeforeMs) || this._isUploaded(identity) || !(await this._isStable(filePath, stat))) return;
     const session = this.sessions
       .filter(item => item.endedAt > 0 && Math.abs(stat.mtimeMs - item.endedAt * 1000) <= 30 * 60 * 1000)
       .sort((a,b) => Math.abs(stat.mtimeMs - a.endedAt * 1000) - Math.abs(stat.mtimeMs - b.endedAt * 1000))[0];

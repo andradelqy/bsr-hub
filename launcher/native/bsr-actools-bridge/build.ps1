@@ -14,6 +14,24 @@ $MSBuild = 'C:\Windows\Microsoft.NET\Framework\v4.0.30319\MSBuild.exe'
 $AcManagerOutput = Join-Path $AcTools 'AcManager.Tools\bin\x86\Release'
 $Output = Join-Path $BridgeDir 'dist'
 
+# As ferramentas abaixo não são versionadas. Baixe-as do NuGet em builds limpos/CI.
+New-Item -ItemType Directory -Path $Tools -Force | Out-Null
+function Ensure-NuGetPackage([string]$PackageId, [string]$Version, [string]$Marker) {
+    $Destination = Join-Path $Tools ($PackageId + '.' + $Version)
+    $Expected = Join-Path $Destination $Marker
+    if (Test-Path -LiteralPath $Expected) { return }
+    if (Test-Path -LiteralPath $Destination) { Remove-Item -LiteralPath $Destination -Recurse -Force }
+    $Archive = Join-Path $Tools ($PackageId + '.' + $Version + '.zip')
+    if (-not (Test-Path -LiteralPath $Archive)) {
+        $Uri = "https://www.nuget.org/api/v2/package/$PackageId/$Version"
+        Invoke-WebRequest -Uri $Uri -OutFile $Archive -UseBasicParsing
+    }
+    Expand-Archive -LiteralPath $Archive -DestinationPath $Destination -Force
+    if (-not (Test-Path -LiteralPath $Expected)) { throw "Pacote NuGet incompleto: $PackageId $Version ($Marker)" }
+}
+Ensure-NuGetPackage 'Microsoft.Net.Compilers' '3.11.0' 'tools\csc.exe'
+Ensure-NuGetPackage 'Microsoft.NETFramework.ReferenceAssemblies.net452' '1.0.3' 'build\.NETFramework\v4.5.2\mscorlib.dll'
+
 foreach ($required in @($Compiler, $FrameworkRefs, $MSBuild, $AcTools)) {
     if (-not (Test-Path -LiteralPath $required)) { throw "Dependencia ausente: $required" }
 }

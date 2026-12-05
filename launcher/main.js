@@ -1,11 +1,13 @@
-const { app, BrowserWindow, Menu, Tray, shell, ipcMain, nativeTheme, protocol, net, dialog } = require('electron');
+const { app, BrowserWindow, Menu, Tray, Notification, shell, ipcMain, nativeTheme, protocol, net, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const crypto = require('crypto');
 const { registerContentManager, APP_ID } = require('./content-manager');
+const { registerSetupSharing } = require('./setup-sharing');
 const { registerAcToolsBridge } = require('./actools-bridge');
 const { BsrTelemetryUploader } = require('./telemetry/uploader');
+const { NotificationCenter } = require('./notification-center');
 
 let mainWindow;
 let tray = null;
@@ -13,6 +15,45 @@ let activeSteamLogin = null;
 let acToolsBridge = null;
 let telemetryUploader = null;
 let contentManager = null;
+let setupSharing = null;
+let autoUpdater = null;
+let notificationCenter = null;
+let isQuitting = false;
+
+function getAppIconPath() {
+  const candidates = app.isPackaged
+    ? [path.join(process.resourcesPath, 'bsr-assets', 'favicon.png'), path.join(__dirname, '..', 'site', 'assets', 'foto', 'favicon.png')]
+    : [path.join(__dirname, '..', 'site', 'assets', 'foto', 'favicon.png')];
+  return candidates.find(candidate => fs.existsSync(candidate)) || candidates[0];
+}
+const launchedHidden = process.argv.includes('--hidden');
+
+function redactDiagnosticText(value) {
+  return String(value || '')
+    .replace(/(session[-_ ]?token|client[-_ ]?key|rest[-_ ]?api[-_ ]?key|master[-_ ]?key|steam[-_ ]?api[-_ ]?key|password|senha)["']?\s*[:=]\s*["']?[^,\s"'&}]+["']?/gi, '$1=[redacted]')
+    .replace(/\br:[a-z0-9:_-]{10,}\b/gi, 'r:[redacted]')
+    .slice(0, 12000);
+}
+
+async function appendLocalDiagnostic(type, detail) {
+  try {
+    const logPath = path.join(app.getPath('userData'), 'logs', 'launcher.log');
+    await fs.promises.mkdir(path.dirname(logPath), { recursive:true });
+    const message = typeof detail === 'string' ? detail : (detail?.stack || detail?.message || JSON.stringify(detail || {}));
+    const record = { timestamp:new Date().toISOString(), type:String(type || 'diagnostic').slice(0, 80), message:redactDiagnosticText(message) };
+    await fs.promises.appendFile(logPath, JSON.stringify(record) + '\n', 'utf8');
+  } catch (error) {
+    console.error('[BSR Diagnostics] N?o foi poss?vel gravar o log local:', error?.message || error);
+  }
+}
+
+process.on('unhandledRejection', reason => {
+  void appendLocalDiagnostic('unhandled-rejection', reason);
+});
+
+process.on('uncaughtException', error => {
+  void appendLocalDiagnostic('uncaught-exception', error).finally(() => app.quit());
+});
 
 function loadBack4AppClientKey() {
   const configPath = path.join(__dirname, '..', 'site', 'config.js');
@@ -94,19 +135,44 @@ function createWindow() {
       backgroundThrottling: false,
       webSecurity: true,
     },
-    icon: path.join(__dirname, '..', 'site', 'assets/foto/favicon.png'),
+    icon: getAppIconPath(),
     show: false,
   });
 
   mainWindow.loadFile(path.join(__dirname, '..', 'site', 'index.html'));
+
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    void appendLocalDiagnostic('renderer-process-gone', details);
+    dialog.showMessageBox(mainWindow, {
+      type:'warning',
+      title:'Interface reiniciada',
+      message:'A interface do BSR Hub foi encerrada inesperadamente. Feche e abra o aplicativo novamente se o problema persistir.',
+      detail:'Os dados de diagnóstico foram guardados localmente em logs/launcher.log.',
+      buttons:['OK']
+    }).catch(() => {});
+  });
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (!url.startsWith('file:')) event.preventDefault();
   });
 
   mainWindow.once('ready-to-show', () => {
-    mainWindow.show();
-    mainWindow.focus();
+    if (!launchedHidden) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+
+  // Minimizar/fechar mantém o processo ativo na bandeja para receber avisos.
+  mainWindow.on('minimize', event => {
+    event.preventDefault();
+    mainWindow.hide();
+  });
+  mainWindow.on('close', event => {
+    if (!isQuitting) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
   });
 
   // Abre links externos no navegador
@@ -131,7 +197,17 @@ function createWindow() {
     {
       label: 'BSR',
       submenu: [
-        { label: 'Sobre', click: () => shell.openExternal('https://bsrracing2.netlify.app/sobre.html') },
+        { label: 'Sobre', click: () => shell.openExternal('https://brasilsimracing.com/') },
+        { label: 'Política de privacidade', click: () => shell.openExternal('https://brasilsimracing.com/privacidade.html') },
+        { label: 'Privacidade e telemetria…', click: () => manageTelemetryConsent() },
+        { label: 'Abrir logs locais', click: async () => {
+          const logDirectory = path.join(app.getPath('userData'), 'logs');
+          await fs.promises.mkdir(logDirectory, { recursive:true });
+          await shell.openPath(logDirectory);
+        } },
+        { type: 'separator' },
+        { label: 'Verificar atualizações', click: () => checkForUpdates(true) },
+        { label: 'Central de notificações', click: () => openNotificationCenter() },
         { type: 'separator' },
         { role: 'quit', label: 'Sair' }
       ]
@@ -157,9 +233,9 @@ function createWindow() {
     {
       label: 'Ajuda',
       submenu: [
-        { label: 'Site oficial', click: () => shell.openExternal('https://bsrracing2.netlify.app') },
-        { label: 'Discord', click: () => shell.openExternal('https://discord.gg/v9B8RKAj4Y') },
-        { label: 'Reportar problema', click: () => shell.openExternal('https://bsrracing2.netlify.app/contato.html') }
+        { label: 'Site oficial', click: () => shell.openExternal('https://brasilsimracing.com/') },
+        { label: 'Discord e suporte', click: () => shell.openExternal('https://discord.gg/v9B8RKAj4Y') },
+        { label: 'Política de privacidade', click: () => shell.openExternal('https://brasilsimracing.com/privacidade.html') }
       ]
     }
   ];
@@ -168,21 +244,61 @@ function createWindow() {
   createTray();
 }
 
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function openNotificationCenter() {
+  showMainWindow();
+  const open = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('notifications:open');
+  };
+  if (mainWindow.webContents.isLoading()) mainWindow.webContents.once('did-finish-load', open);
+  else open();
+}
+
+function applyWindowsStartupPreference() {
+  if (process.platform !== 'win32' || !app.isPackaged || typeof app.setLoginItemSettings !== 'function' || !notificationCenter) return;
+  try {
+    app.setLoginItemSettings({
+      openAtLogin:notificationCenter.getPreferences().startWithWindows,
+      path:app.getPath('exe'),
+      args:['--hidden']
+    });
+  } catch (error) {
+    void appendLocalDiagnostic('notifications-startup-setting', error);
+  }
+}
+
+function syncTrayTooltip() {
+  if (!tray || !notificationCenter) return;
+  const unread = notificationCenter.getLocalNotifications().filter(item => !item.read).length;
+  tray.setToolTip(unread ? `BSR Racing Hub · ${unread} aviso(s) local(is)` : 'BSR Racing Hub');
+}
+
 function createTray() {
-  tray = new Tray(path.join(__dirname, 'assets/foto/favicon.png'));
+  const trayIconCandidates = [
+    getAppIconPath(),
+    path.join(__dirname, '..', 'site', 'assets', 'foto', 'bsr.png')
+  ];
+  const trayIcon = trayIconCandidates.find(candidate => fs.existsSync(candidate));
+  if (!trayIcon) throw new Error('Ícone da bandeja não encontrado nos recursos do BSR Hub.');
+  tray = new Tray(trayIcon);
   const contextMenu = Menu.buildFromTemplate([
-    { label: 'Mostrar BSR', click: () => { mainWindow.show(); mainWindow.focus(); } },
-    { label: 'Sair', click: () => app.quit() }
+    { label: 'Mostrar BSR', click: () => showMainWindow() },
+    { label: 'Notificações', click: () => openNotificationCenter() },
+    { type:'separator' },
+    { label: 'Sair', click: () => { isQuitting = true; app.quit(); } }
   ]);
   tray.setContextMenu(contextMenu);
   tray.setToolTip('BSR Racing Hub');
+  syncTrayTooltip();
   tray.on('click', () => {
-    if (mainWindow.isVisible()) {
-      mainWindow.hide();
-    } else {
-      mainWindow.show();
-      mainWindow.focus();
-    }
+    if (mainWindow && mainWindow.isVisible()) mainWindow.hide();
+    else showMainWindow();
   });
 }
 
@@ -200,7 +316,7 @@ ipcMain.on('window-control', (event, action) => {
       }
       break;
     case 'close':
-      mainWindow.close();
+      mainWindow.hide();
       break;
   }
 });
@@ -212,74 +328,224 @@ ipcMain.handle('get-theme', () => {
 
 ipcMain.handle('get-app-version', () => app.getVersion());
 
+ipcMain.handle('notifications:get-local', event => {
+  assertTrustedMainWindow(event);
+  return notificationCenter ? notificationCenter.getLocalNotifications() : [];
+});
+
+ipcMain.handle('notifications:get-preferences', event => {
+  assertTrustedMainWindow(event);
+  return notificationCenter ? notificationCenter.getPreferences() : {};
+});
+
+ipcMain.handle('notifications:add-local', async (event, payload) => {
+  assertTrustedMainWindow(event);
+  if (!notificationCenter) return null;
+  return notificationCenter.notifyLocal(payload || {});
+});
+
+ipcMain.handle('notifications:set-preferences', async (event, preferences) => {
+  assertTrustedMainWindow(event);
+  if (!notificationCenter) throw new Error('Central de notificações ainda não foi inicializada.');
+  const saved = await notificationCenter.setPreferences(preferences);
+  applyWindowsStartupPreference();
+  return saved;
+});
+
+ipcMain.handle('notifications:sync-remote', async (event, items, accountKey) => {
+  assertTrustedMainWindow(event);
+  return notificationCenter ? notificationCenter.syncRemote(items, accountKey) : { baseline:true, delivered:[] };
+});
+
+ipcMain.handle('notifications:mark-local-read', async (event, ids) => {
+  assertTrustedMainWindow(event);
+  return notificationCenter ? notificationCenter.markLocalRead(ids) : [];
+});
+
 ipcMain.handle('start-steam-login', (event, state) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error('Origem de autenticação inválida.');
   return beginDesktopSteamLogin(state);
 });
 
-// Recebo as notificacoes disparadas pela interface.
+// Compatibilidade com notificações legadas enviadas pela interface.
 ipcMain.on('notify', (event, title, body) => {
-  console.log(`[Notificação] ${title}: ${body}`);
+  if (!mainWindow || event.sender !== mainWindow.webContents) return;
+  void notificationCenter?.notifyLocal({ id:`legacy:${crypto.randomUUID()}`, type:'races', title, body });
 });
 
-const TELEMETRY_CONSENT_VERSION = 1;
+const TELEMETRY_CONSENT_VERSION = 2;
+
+async function saveTelemetryConsent(enabled) {
+  const consentPath = path.join(app.getPath('userData'), 'bsr-telemetry-consent.json');
+  await fs.promises.mkdir(path.dirname(consentPath), { recursive:true });
+  const payload = {
+    enabled:Boolean(enabled),
+    accepted:Boolean(enabled),
+    policyVersion:TELEMETRY_CONSENT_VERSION,
+    decision:enabled ? 'opt-in' : 'opt-out',
+    updatedAt:new Date().toISOString()
+  };
+  const temporary = consentPath + '.tmp';
+  await fs.promises.writeFile(temporary, JSON.stringify(payload, null, 2), 'utf8');
+  await fs.promises.rename(temporary, consentPath);
+}
 
 async function ensureTelemetryConsent() {
   const consentPath = path.join(app.getPath('userData'), 'bsr-telemetry-consent.json');
   try {
     const saved = JSON.parse(await fs.promises.readFile(consentPath, 'utf8'));
-    if (saved.accepted === true && saved.policyVersion === TELEMETRY_CONSENT_VERSION) return true;
+    if (saved.policyVersion === TELEMETRY_CONSENT_VERSION && typeof saved.enabled === 'boolean') return saved.enabled;
   } catch (_) {}
 
   const result = await dialog.showMessageBox({
-    type:'warning',
-    title:'Autorização obrigatória — BSR Race Telemetry',
-    message:'Para utilizar o BSR Racing Hub, é necessário autorizar a recolha automática de telemetria e replays.',
+    type:'info',
+    title:'Privacidade — BSR Race Telemetry',
+    message:'Deseja ativar a coleta automática de telemetria e replays?',
     detail:[
-      'O BSR fará automaticamente as seguintes alterações neste computador:',
-      '• instalar a app Python BSR Race Telemetry na pasta apps/python do Assetto Corsa;',
-      '• ativar a app Python e o salvamento automático de replays, com buffer de até 2.000 MB e retenção de quatro corridas;',
-      '• criar cópias de segurança dos arquivos de configuração antes de os alterar;',
-      '• recolher velocidade, aceleração, estado do carro, danos e candidatos a incidentes durante as sessões iniciadas pelo BSR;',
-      '• enviar a telemetria e os replays por HTTPS para o armazenamento BSR/Back4App, associados à conta Steam autenticada.',
+      'Você pode utilizar o BSR Hub sem autorizar a telemetria.',
       '',
-      'Não será aberta nenhuma porta de entrada, nem alterados o firewall ou o router. A comunicação usa apenas ligações HTTPS de saída.',
-      'Os arquivos enviados para Back4App usam URLs diretas não listadas; qualquer pessoa que obtenha o URL de um arquivo poderá aceder a esse arquivo. Não partilhe esses links.',
+      'Ao ativar: o BSR instala sua app Python no Assetto Corsa, ativa o autosave de até quatro replays, preserva backups dos INIs e envia telemetria/replays por HTTPS associados à sessão Steam.',
+      'Os dados incluem velocidade, aceleração, comandos, rotações, danos, sinais de incidentes e arquivos de replay. São utilizados para evidências e análise esportiva; os sinais locais não determinam culpa automaticamente.',
       '',
-      'O Windows poderá apresentar uma solicitação de administrador (UAC) se a instalação do Assetto Corsa estiver numa pasta protegida. Se cancelar essa autorização, o BSR será encerrado e não poderá ser utilizado.'
+      'Você pode alterar sua escolha depois em BSR → Privacidade e telemetria. Consulte a Política de Privacidade no site oficial. Os links de arquivos armazenados no Back4App são não listados e podem ser acessados por quem os obtiver.',
+      '',
+      'A instalação da app Python pode solicitar autorização UAC se o Assetto Corsa estiver em uma pasta protegida.'
     ].join('\n'),
-    buttons:['Autorizar e continuar','Não autorizo — sair'],
+    buttons:['Ativar telemetria','Continuar sem telemetria','Sair do BSR Hub'],
     defaultId:0,
     cancelId:1,
     noLink:true
   });
-  if (result.response !== 0) return false;
+  if (result.response === 2) return null;
+  const enabled = result.response === 0;
+  await saveTelemetryConsent(enabled);
+  return enabled;
+}
 
-  await fs.promises.mkdir(path.dirname(consentPath), { recursive:true });
-  const payload = { accepted:true, policyVersion:TELEMETRY_CONSENT_VERSION, acceptedAt:new Date().toISOString() };
-  const temporary = consentPath + '.tmp';
-  await fs.promises.writeFile(temporary, JSON.stringify(payload, null, 2), 'utf8');
-  await fs.promises.copyFile(temporary, consentPath);
-  await fs.promises.unlink(temporary).catch(() => {});
-  return true;
+async function manageTelemetryConsent() {
+  const result = await dialog.showMessageBox(mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined, {
+    type:'info',
+    title:'Privacidade e telemetria',
+    message:'Alterar a preferência de telemetria do BSR Hub?',
+    detail:'A alteração será aplicada após reiniciar o aplicativo. Desativar impede novas coletas e uploads automáticos; não remove automaticamente dados já enviados.',
+    buttons:['Ativar e reiniciar','Desativar e reiniciar','Cancelar'],
+    defaultId:0,
+    cancelId:2,
+    noLink:true
+  });
+  if (result.response === 2) return;
+  const enabled = result.response === 0;
+  await saveTelemetryConsent(enabled);
+  if (!enabled) {
+    telemetryUploader?.setSessionToken('');
+    telemetryUploader?.close();
+    telemetryUploader = null;
+    if (contentManager) await contentManager.disableTelemetry().catch(error => {
+      console.warn('[BSR Telemetry] Falha ao restaurar configurações do Assetto Corsa:', error.message);
+    });
+  }
+  const confirmation = await dialog.showMessageBox(mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined, {
+    type:'info',
+    title:'Preferência salva',
+    message:'A preferência foi salva. O BSR Hub será reiniciado para aplicar a alteração.',
+    buttons:['Reiniciar agora'],
+    defaultId:0,
+    noLink:true
+  });
+  if (confirmation.response === 0) {
+    app.relaunch();
+    app.exit(0);
+  }
 }
 
 function assertTrustedMainWindow(event) {
   if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error('Origem não autorizada.');
 }
 
-async function closeLauncherForTelemetryFailure(error) {
-  const message = error && error.code === 'BSR_ELEVATION_DENIED'
-    ? 'A autorização do Windows foi recusada. O BSR Race Telemetry não foi instalado e o launcher será encerrado.'
-    : 'Não foi possível instalar ou configurar o BSR Race Telemetry: ' + String((error && error.message) || error);
-  await dialog.showMessageBox({ type:'error', title:'BSR Race Telemetry obrigatório', message, buttons:['Sair'] }).catch(() => {});
+function sendUpdaterStatus(status) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('updater:status', status);
+}
+
+async function checkForUpdates(showFeedback = false) {
+  if (!app.isPackaged || !autoUpdater || process.platform !== 'win32') {
+    if (showFeedback) await dialog.showMessageBox({ type:'info', title:'Atualizações do BSR Hub', message:'A verificação automática de atualizações está disponível na versão instalada do Windows.', buttons:['OK'] });
+    return { supported:false };
+  }
+  try {
+    return await autoUpdater.checkForUpdates();
+  } catch (error) {
+    sendUpdaterStatus({ type:'error', message:String(error?.message || error).slice(0, 240) });
+    if (showFeedback) await dialog.showMessageBox(mainWindow, { type:'warning', title:'Não foi possível verificar atualizações', message:'O BSR Hub não conseguiu consultar o canal de releases. Verifique a conexão e tente novamente.', buttons:['OK'] }).catch(() => {});
+    return { error:true };
+  }
+}
+
+function setupAutoUpdater() {
+  if (!app.isPackaged || process.platform !== 'win32') return;
+  try {
+    autoUpdater = require('electron-updater').autoUpdater;
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.allowDowngrade = false;
+    autoUpdater.on('checking-for-update', () => sendUpdaterStatus({ type:'checking' }));
+    autoUpdater.on('update-available', info => {
+      const version = info?.version || '';
+      sendUpdaterStatus({ type:'available', version });
+      void notificationCenter?.notifyLocal({ id:`updater:available:${version || 'new'}`, type:'updates', title:'Atualização disponível', body:version ? `A versão ${version} está sendo baixada.` : 'Uma nova versão do BSR Hub está sendo baixada.' });
+    });
+    autoUpdater.on('update-not-available', info => sendUpdaterStatus({ type:'current', version:info?.version || app.getVersion() }));
+    autoUpdater.on('download-progress', progress => sendUpdaterStatus({
+      type:'progress', percent:Math.max(0, Math.min(100, Number(progress?.percent || 0))),
+      bytesPerSecond:Number(progress?.bytesPerSecond || 0)
+    }));
+    autoUpdater.on('update-downloaded', info => {
+      const version = info?.version || '';
+      sendUpdaterStatus({ type:'downloaded', version });
+      void notificationCenter?.notifyLocal({
+        id:`updater:downloaded:${version || 'new'}`,
+        type:'updates',
+        title:'Atualização pronta para instalar',
+        body:'O BSR Hub baixou a atualização. Use Sair no menu da bandeja para fechar o launcher e concluir a instalação.'
+      });
+    });
+    autoUpdater.on('error', error => {
+      console.error('[BSR Updater]', String(error?.message || error));
+      sendUpdaterStatus({ type:'error', message:String(error?.message || error).slice(0, 240) });
+    });
+    setTimeout(() => checkForUpdates(false), 12000);
+  } catch (error) {
+    autoUpdater = null;
+    console.error('[BSR Updater] Não foi possível inicializar o atualizador:', error);
+  }
+}
+
+ipcMain.handle('updater:check', event => {
+  assertTrustedMainWindow(event);
+  return checkForUpdates(false);
+});
+
+async function showFatalStartupError(error) {
+  const message = 'Não foi possível iniciar o BSR Racing Hub: ' + String((error && error.message) || error);
+  await dialog.showMessageBox({ type:'error', title:'Falha ao iniciar o BSR Hub', message, buttons:['Sair'] }).catch(() => {});
   app.quit();
 }
 
 app.whenReady().then(async () => {
   app.setAppUserModelId('com.bsr.racing');
-  const accepted = await ensureTelemetryConsent();
-  if (!accepted) {
+  notificationCenter = new NotificationCenter({
+    app,
+    Notification,
+    getMainWindow:() => mainWindow,
+    onChange:snapshot => {
+      syncTrayTooltip();
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('notifications:changed', snapshot.local);
+    },
+    onOpen:() => openNotificationCenter()
+  });
+  await notificationCenter.initialize();
+  applyWindowsStartupPreference();
+  let telemetryEnabled = await ensureTelemetryConsent();
+  if (telemetryEnabled === null) {
     app.quit();
     return;
   }
@@ -300,20 +566,44 @@ app.whenReady().then(async () => {
 
   acToolsBridge = registerAcToolsBridge({ app });
   const clientKey = loadBack4AppClientKey();
-  telemetryUploader = new BsrTelemetryUploader({
-    appId:APP_ID,
-    clientKey,
-    documentsDir:app.getPath('documents'),
-    userData:app.getPath('userData'),
-    onStatus:status => {
-      console.log('[BSR Telemetry]', status.type, status.kind || '', status.file || status.message || '');
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('telemetry:status', status);
+  let telemetryNotBefore = 0;
+  try {
+    const consent = JSON.parse(await fs.promises.readFile(path.join(app.getPath('userData'), 'bsr-telemetry-consent.json'), 'utf8'));
+    telemetryNotBefore = Date.parse(consent.updatedAt || '') || 0;
+  } catch (_) {}
+  if (telemetryEnabled) {
+    telemetryUploader = new BsrTelemetryUploader({
+      appId:APP_ID,
+      clientKey,
+      documentsDir:app.getPath('documents'),
+      userData:app.getPath('userData'),
+      notBeforeMs:telemetryNotBefore,
+      onStatus:status => {
+        console.log('[BSR Telemetry]', status.type, status.kind || '', status.file || status.message || '');
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('telemetry:status', status);
+      }
+    });
+    try {
+      await telemetryUploader.initialize();
+    } catch (error) {
+      telemetryUploader?.close();
+      telemetryUploader = null;
+      telemetryEnabled = false;
+      await saveTelemetryConsent(false);
+      await dialog.showMessageBox({
+        type:'warning',
+        title:'Telemetria desativada',
+        message:'Não foi possível iniciar a sincronização de telemetria. O BSR Hub continuará disponível sem coleta automática.',
+        detail:String(error?.message || error).slice(0, 240),
+        buttons:['Continuar']
+      });
     }
-  });
-  await telemetryUploader.initialize();
+  }
   ipcMain.handle('telemetry:set-session', (event, token) => {
     assertTrustedMainWindow(event);
-    return telemetryUploader.setSessionToken(typeof token === 'string' ? token : '');
+    return telemetryUploader
+      ? telemetryUploader.setSessionToken(typeof token === 'string' ? token : '')
+      : false;
   });
 
   ipcMain.handle('telemetry:download-report-replay', async (event, manifest, originalName) => {
@@ -372,20 +662,52 @@ app.whenReady().then(async () => {
     app, dialog, net, BrowserWindow, ipcMain,
     getMainWindow:() => mainWindow,
     actools:acToolsBridge,
-    telemetryConsent:true,
-    clientKey
+    telemetryConsent:telemetryEnabled,
+    clientKey,
+    onTelemetryDisabled:async () => {
+      telemetryEnabled = false;
+      telemetryUploader?.setSessionToken('');
+      telemetryUploader?.close();
+      telemetryUploader = null;
+      await saveTelemetryConsent(false);
+    }
   });
   try {
     await contentManager.initialize();
   } catch (error) {
-    await closeLauncherForTelemetryFailure(error);
-    return;
+    if (telemetryEnabled && ['BSR_ELEVATION_DENIED','BSR_TELEMETRY_SETUP_FAILED'].includes(error.code)) {
+      telemetryUploader?.close();
+      telemetryUploader = null;
+      telemetryEnabled = false;
+      contentManager.telemetryConsent = false;
+      await saveTelemetryConsent(false);
+      await dialog.showMessageBox({
+        type:'warning',
+        title:'Telemetria desativada',
+        message:'O BSR Hub não conseguiu configurar a telemetria no Assetto Corsa. O aplicativo continuará funcionando sem coleta automática.',
+        detail:'Você pode tentar ativá-la novamente pelo menu BSR → Privacidade e telemetria.',
+        buttons:['Continuar']
+      });
+      await contentManager.initialize();
+    } else {
+      throw error;
+    }
   }
 
+  if (!telemetryEnabled) {
+    await contentManager.disableTelemetry().catch(error => {
+      console.warn('[BSR Telemetry] Não foi possível restaurar as configurações locais:', error.message);
+    });
+  }
+  setupSharing = registerSetupSharing({
+    app, net, ipcMain,
+    getGamePath:() => contentManager?.state.gamePath || '',
+    getMainWindow:() => mainWindow,
+    clientKey
+  });
   createWindow();
-}).catch(async error => {
-  await closeLauncherForTelemetryFailure(error);
-});
+  setupAutoUpdater();
+}).catch(showFatalStartupError);
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
@@ -395,6 +717,9 @@ app.on('activate', () => {
 });
 
 app.on('before-quit', () => {
+  isQuitting = true;
+  tray?.destroy();
+  tray = null;
   acToolsBridge?.close().catch(() => {});
   telemetryUploader?.close();
 });

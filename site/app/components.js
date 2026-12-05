@@ -11,14 +11,17 @@
     shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 20 6v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg>',
     gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.4 1A8 8 0 0 0 15 6l-.3-2.6h-4L10.4 6A8 8 0 0 0 9 7L6.5 6l-2 3.4 2 1.5a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.4-1A8 8 0 0 0 10 18l.3 2.6h4L15 18a8 8 0 0 0 1.4-1l2.4 1 2-3.4-2-1.5a7 7 0 0 0 .1-1Z"/></svg>',
     upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 16V4m-4 4 4-4 4 4"/><path d="M5 14v5h14v-5"/></svg>',
-    content: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>'
+    content: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>',
+    bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>'
   };
 
   const nav = [
     { id: 'dashboard', label: 'Início', icon: 'home' },
     { id: 'races', label: 'Corridas', icon: 'flag' },
     { id: 'championships', label: 'Campeonatos', icon: 'trophy' },
+    { id: 'notifications', label: 'Notificações', icon: 'bell' },
     { id: 'content', label: 'Conteúdo', icon: 'content' },
+    { id: 'setups', label: 'Setups compartilhados', icon: 'content' },
     { id: 'standings', label: 'Classificação', icon: 'chart' },
     { id: 'career', label: 'Carreira', icon: 'user' },
     { id: 'stewarding', label: 'Direção de prova', icon: 'shield' },
@@ -34,8 +37,13 @@
       root.dataset.signature = signature;
       root.innerHTML = `<i class="nav-glider" aria-hidden="true"></i>${allowed.map(item => item.section
         ? `<span class="nav-label">${item.section}</span>`
-        : `<a class="nav-item" href="#/${item.id}" data-route="${item.id}">${icons[item.icon]}<span>${item.label}</span>${item.id === 'stewarding' && B.state.notifications.length ? '<i class="nav-badge">!</i>' : ''}</a>`
+        : `<a class="nav-item" href="#/${item.id}" data-route="${item.id}">${icons[item.icon]}<span>${item.label}</span>${item.id === 'notifications' && B.state.notifications.some(notification => !notification.read) ? '<i class="nav-badge">!</i>' : ''}</a>`
       ).join('')}`;
+    }
+    const notificationLink = root.querySelector('[data-route="notifications"]');
+    if (notificationLink) {
+      notificationLink.querySelector('.nav-badge')?.remove();
+      if (B.state.notifications.some(notification => !notification.read)) notificationLink.insertAdjacentHTML('beforeend', '<i class="nav-badge">!</i>');
     }
     root.querySelectorAll('.nav-item').forEach(item => {
       const selected = item.dataset.route === active;

@@ -6,7 +6,7 @@ const root = path.resolve(__dirname, '..');
 const version = require(path.join(root, 'package.json')).version;
 const site = path.join(root, 'site');
 const output = path.join(root, 'web-dist');
-const entries = ['index.html','login.html','steam_callback.html','admin.html','api.js','config.js','_headers','app'];
+const entries = ['index.html','login.html','steam_callback.html','admin.html','privacidade.html','suporte.html','api.js','config.js','_headers','app'];
 const assetFiles = [
   'assets/foto/favicon.png',
   'assets/foto/bsr.png',

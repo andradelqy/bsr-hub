@@ -1,0 +1,111 @@
+name: BSR Hub Windows Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    name: Build, verify and publish signed Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout source and AcTools submodule
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Validate release tag
+        shell: pwsh
+        run: |
+          $tagVersion = $env:GITHUB_REF_NAME.TrimStart('v')
+          $packageVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($tagVersion -ne $packageVersion) {
+            throw "Tag $tagVersion não corresponde à versão package.json $packageVersion"
+          }
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Configure public Back4App client settings
+        shell: pwsh
+        env:
+          BSR_APP_ID: ${{ secrets.BSR_APP_ID }}
+          BSR_CLIENT_KEY: ${{ secrets.BSR_CLIENT_KEY }}
+          BSR_JAVASCRIPT_KEY: ${{ secrets.BSR_JAVASCRIPT_KEY }}
+        run: |
+          foreach ($name in @('BSR_APP_ID','BSR_CLIENT_KEY','BSR_JAVASCRIPT_KEY')) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+              throw "Configure o secret $name no repositório antes de publicar."
+            }
+          }
+          @"
+          window.APP_ID = '$env:BSR_APP_ID';
+          window.CLIENT_KEY = '$env:BSR_CLIENT_KEY';
+          window.JAVASCRIPT_KEY = '$env:BSR_JAVASCRIPT_KEY';
+          window.BASE_URL = 'https://parseapi.back4app.com';
+          "@ | Set-Content -Path site/config.js -Encoding utf8
+          node scripts/validate-client-config.cjs
+
+      - name: Compile AcTools native bridge
+        run: npm run build:actools
+
+      - name: Run all automated test suites
+        shell: pwsh
+        run: |
+          $checks = @('test:security','test:ratings','test:content','test:release-readiness','test:live-map','test:stewarding','test:actools','test:telemetry','test:launcher','test:ratings-ui')
+          foreach ($check in $checks) {
+            npm run $check
+            if ($LASTEXITCODE -ne 0) { throw "Falha em npm run $check" }
+          }
+
+      - name: Audit runtime dependencies
+        run: npm audit --omit=dev --audit-level=low
+
+      - name: Build signed installer without publishing
+        env:
+          CSC_LINK: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: npm run release:win
+
+      - name: Verify Authenticode signature and update manifest
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $installer = "dist/desktop/BSR-Racing-Hub-Setup-$version.exe"
+          if (-not (Test-Path $installer)) { throw "Instalador não encontrado: $installer" }
+          $signature = Get-AuthenticodeSignature -LiteralPath $installer
+          if ($signature.Status -ne 'Valid') { throw "Assinatura Authenticode inválida: $($signature.Status)" }
+          $manifestPath = 'dist/desktop/latest.yml'
+          if (-not (Test-Path $manifestPath)) { throw 'latest.yml não foi gerado.' }
+          $manifest = Get-Content $manifestPath -Raw
+          $size = (Get-Item $installer).Length
+          $sha512 = [Convert]::ToBase64String([Security.Cryptography.SHA512]::Create().ComputeHash([IO.File]::ReadAllBytes((Resolve-Path $installer))))
+          if ($manifest -notmatch [regex]::Escape($sha512)) { throw 'SHA-512 do instalador não corresponde ao latest.yml.' }
+          if ($manifest -notmatch "size: $size") { throw 'Tamanho do instalador não corresponde ao latest.yml.' }
+
+      - name: Install and verify the signed installer
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          npm run test:installer -- "dist/desktop/BSR-Racing-Hub-Setup-$version.exe" -RequireSignature
+          if ($LASTEXITCODE -ne 0) { throw 'O smoke test de instalação limpa falhou.' }
+
+      - name: Publish verified assets to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $installer = "dist/desktop/BSR-Racing-Hub-Setup-$version.exe"
+          gh release create $env:GITHUB_REF_NAME $installer "$installer.blockmap" "dist/desktop/latest.yml" --title "BSR Racing Hub $version" --generate-notes
